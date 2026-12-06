@@ -1,0 +1,60 @@
+{
+  "emb_dim": 128,
+  "sar_ch": 2,
+  "encoder": "OLMOEARTH_V1_1_NANO",
+  "patch_size": 4,
+  "head": "linear",
+  "params": 129,
+  "epochs": 15,
+  "trained_on": "Sen1Floods11 HandLabeled (train split)",
+  "results": {
+    "valid": {
+      "model": {
+        "iou": 0.5272,
+        "f1": 0.6904,
+        "precision": 0.6097,
+        "recall": 0.7959,
+        "accuracy": 0.9215
+      },
+      "otsu_vv": {
+        "iou": 0.2829,
+        "f1": 0.441,
+        "precision": 0.3282,
+        "recall": 0.6721,
+        "accuracy": 0.8125
+      }
+    },
+    "test": {
+      "model": {
+        "iou": 0.5737,
+        "f1": 0.7291,
+        "precision": 0.6521,
+        "recall": 0.8269,
+        "accuracy": 0.9244
+      },
+      "otsu_vv": {
+        "iou": 0.3113,
+        "f1": 0.4748,
+        "precision": 0.3614,
+        "recall": 0.6919,
+        "accuracy": 0.8117
+      }
+    },
+    "bolivia": {
+      "model": {
+        "iou": 0.693,
+        "f1": 0.8187,
+        "precision": 0.7592,
+        "recall": 0.8882,
+        "accuracy": 0.9371
+      },
+      "otsu_vv": {
+        "iou": 0.5617,
+        "f1": 0.7193,
+        "precision": 0.7069,
+        "recall": 0.7322,
+        "accuracy": 0.9086
+      }
+    }
+  }
+}

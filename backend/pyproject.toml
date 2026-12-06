@@ -1,0 +1,17 @@
+[project]
+name = "georesilience-api"
+version = "0.1.0"
+description = "GeoResilience-AI Thailand - FastAPI + PostGIS flood impact & risk API"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "psycopg[binary,pool]>=3.2",
+    "pydantic-settings>=2.4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[tool.uv]
+package = false
