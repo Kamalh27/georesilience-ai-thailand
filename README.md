@@ -34,6 +34,13 @@ Sentinel-1 (STAC) ─► OlmoEarth embeddings ─► EmbUNet head ─► change 
 
 Measured results, case studies and limitations: [`docs/RESULTS.md`](docs/RESULTS.md). Pitch plan and guideline checklist: [`docs/PLAN.md`](docs/PLAN.md).
 
+## Run it on Google Colab (no install)
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Kamalh27/georesilience-ai-thailand/blob/main/notebooks/GeoResilience_flood_run_colab.ipynb)
+
+One notebook installs everything, maps the Hat Yai Nov 2025 flood and downloads the results (map, district table, metrics).
+See [`notebooks/README.md`](notebooks/README.md). For the full dashboard, follow the Quick start below.
+
 ## Quick start (local, macOS / Linux)
 
 Prerequisites: PostgreSQL 15+ with PostGIS, GDAL (`raster2pgsql`), Python 3.11–3.13, `uv`, Node 20+ and `pnpm`.
@@ -76,6 +83,7 @@ ml/        floodml package: sardata (STAC, RTC, GRD), embed (OlmoEarth), model (
 frontend/  Next.js dashboard (map, impact, risk, alerts, evidence) + /methods page
 data/      downloaded data, Sen1Floods11, run products (PNG overlays, COGs)
 docs/      updated project plan + pitch evidence
+notebooks/ Google Colab notebook: one-click flood run with downloadable results
 ```
 
 ## Key API endpoints
