@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..config import settings
+from ..security import officer_ok
 from ..db import fetch_all, fetch_one, pool
 from ..services import commons
 from ..services.crowd_media import ICT, Media, MediaError, checks, process
@@ -36,7 +37,7 @@ _recent: dict[str, collections.deque] = collections.defaultdict(collections.dequ
 
 
 def is_moderator(key: str | None) -> bool:
-    return settings.moderation_key is None or key == settings.moderation_key
+    return officer_ok(key)
 
 
 def require_moderator(key: str | None) -> None:
@@ -45,7 +46,9 @@ def require_moderator(key: str | None) -> None:
 
 
 def _rate_limit(request: Request) -> None:
-    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[0]
+    # behind Cloudflare the visitor's address is CF-Connecting-IP (X-Forwarded-For can be set by the client)
+    ip = (request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for")
+          or (request.client.host if request.client else "?")).split(",")[0]
     q, now = _recent[ip.strip()], time.monotonic()
     while q and now - q[0] > 3600:
         q.popleft()
