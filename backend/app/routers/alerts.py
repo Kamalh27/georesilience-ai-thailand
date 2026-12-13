@@ -5,8 +5,8 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ..db import fetch_all, fetch_one, pool
-from ..services.alerts import build_messages
+from ..db import fetch_all, fetch_one
+from ..services.autoalerts import generate_for_run
 
 router = APIRouter(tags=["alerts"])
 
@@ -32,31 +32,7 @@ async def generate_alerts(run_id: int):
         raise HTTPException(404, "run not found")
     if run["status"] != "succeeded":
         raise HTTPException(409, "run has not finished")
-    districts = await fetch_all(
-        """SELECT u.id AS admin_id, u.name, u.name_th, u.unit_prefix_th, i.flooded_km2, i.population_affected,
-                  i.buildings_affected, i.roads_flooded_km, i.health_affected, ra.risk_class
-           FROM impact_admin i JOIN admin_units u ON u.id = i.admin_id
-           LEFT JOIN risk_admin ra ON ra.run_id = i.run_id AND ra.admin_id = i.admin_id
-           WHERE i.run_id = %s""",
-        (run_id,),
-    )
-    created = 0
-    async with pool.connection() as c:
-        async with c.transaction():
-            await c.execute("DELETE FROM alerts WHERE run_id = %s AND status = 'draft'", (run_id,))
-            for d in districts:
-                approved = await (await c.execute(
-                    "SELECT 1 FROM alerts WHERE run_id = %s AND admin_id = %s AND status = 'approved'",
-                    (run_id, d["admin_id"]))).fetchone()
-                if approved:
-                    continue
-                for m in build_messages(d, run["acquired_at"]):
-                    await c.execute(
-                        """INSERT INTO alerts (run_id, admin_id, level, lang, title, body)
-                           VALUES (%s, %s, %s, %s, %s, %s)""",
-                        (run_id, d["admin_id"], m["level"], m["lang"], m["title"], m["body"]),
-                    )
-                    created += 1
+    created = await generate_for_run(run_id, run["acquired_at"])
     return {"created": created}
 
 

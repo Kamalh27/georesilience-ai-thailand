@@ -3,7 +3,6 @@
 -- All geometries are EPSG:4326; area/length maths uses ::geography.
 
 CREATE EXTENSION IF NOT EXISTS postgis;
-CREATE EXTENSION IF NOT EXISTS postgis_raster;
 
 -- ---------------------------------------------------------------------------
 -- Reference layers
@@ -63,12 +62,17 @@ CREATE TABLE IF NOT EXISTS facilities (
 );
 CREATE INDEX IF NOT EXISTS facilities_geom_idx ON facilities USING gist (geom);
 
--- Exposure: WorldPop population counts (100 m), tiled raster (raster2pgsql -t 100x100)
-CREATE TABLE IF NOT EXISTS worldpop (
-    rid  serial PRIMARY KEY,
-    rast raster
+-- Exposure: WorldPop 2025 population counts as vector pixels, one row per populated 100 m pixel
+-- (loaded by ml/floodml/context.py). Impact and risk only need pixel squares with a value, so
+-- storing them as geometry keeps the postgis_raster extension (GDAL inside PostgreSQL) out of
+-- the runtime path. cell = "row_col" in the national WorldPop grid, so overlapping areas share
+-- pixels instead of counting people twice.
+CREATE TABLE IF NOT EXISTS worldpop_px (
+    cell text PRIMARY KEY,
+    pop  real NOT NULL,
+    geom geometry(Polygon, 4326) NOT NULL
 );
-CREATE INDEX IF NOT EXISTS worldpop_rast_idx ON worldpop USING gist (ST_ConvexHull(rast));
+CREATE INDEX IF NOT EXISTS worldpop_px_geom_idx ON worldpop_px USING gist (geom);
 
 -- ---------------------------------------------------------------------------
 -- Satellite scenes and pipeline runs
@@ -92,7 +96,7 @@ CREATE TABLE IF NOT EXISTS flood_runs (
     id            serial PRIMARY KEY,
     aoi_id        integer NOT NULL REFERENCES aois(id) ON DELETE CASCADE,
     event_name    text,
-    trigger       text NOT NULL DEFAULT 'manual',   -- manual | nrt | backfill
+    trigger       text NOT NULL DEFAULT 'manual',   -- manual | nrt | backfill | event
     post_date     date,                             -- requested post-event date (search window end)
     post_scene_id text REFERENCES scenes(id),
     pre_scene_ids text[],

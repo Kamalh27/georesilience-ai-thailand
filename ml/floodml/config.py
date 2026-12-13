@@ -40,6 +40,9 @@ class Settings(BaseSettings):
 
     # Near-real-time worker
     nrt_poll_minutes: int = 60
+    nrt_alert_poll_minutes: int = 15     # while an area's flood outlook is warning
+    # Ground reports are compared with passes within this many hours (API reads CROWD_MATCH_HOURS too)
+    crowd_match_hours: int = 36 or severe
     nrt_lookback_days: int = 12
     baseline_days: int = 120             # dry-reference window length before the event
     baseline_end_offset_days: int = 30   # reference window ends this many days before the post scene

@@ -378,7 +378,8 @@ def execute(run_id: int) -> None:
         run_pipeline(run_id)
     except Exception as exc:  # noqa: BLE001
         traceback.print_exc()
-        set_status(run_id, status="failed", message=f"{type(exc).__name__}: {exc}"[:500],
+        first = (str(exc).strip().splitlines() or [""])[0]
+        set_status(run_id, status="failed", message=f"{type(exc).__name__}: {first}"[:300],
                    finished_at=dt.datetime.now(dt.timezone.utc))
         raise
 
@@ -388,9 +389,9 @@ def create_run(aoi_slug: str, post_date: dt.date | None, event: str | None, trig
     """Queue a run. ``post_scene_id`` must already exist in ``scenes`` (the NRT poller inserts it)."""
     with db() as c:
         row = c.execute(
-            """INSERT INTO flood_runs (aoi_id, event_name, trigger, post_date, post_scene_id, status)
-               SELECT id, %s, %s, %s, %s, 'queued' FROM aois WHERE slug = %s RETURNING id""",
-            (event, trigger, post_date, post_scene_id, aoi_slug),
+            """INSERT INTO flood_runs (aoi_id, event_name, trigger, post_date, post_scene_id, status, priority)
+               SELECT id, %s, %s, %s, %s, 'queued', %s FROM aois WHERE slug = %s RETURNING id""",
+            (event, trigger, post_date, post_scene_id, {"nrt": 0, "backfill": 2, "event": 3}.get(trigger, 1), aoi_slug),
         ).fetchone()
     if row is None:
         raise ValueError(f"unknown AOI {aoi_slug!r}")

@@ -1,8 +1,14 @@
 import type { RiskClass } from "./api";
 
 export const nf = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-export const nf1 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-export const pct = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 0 });
+export const nf1 = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 1,
+  minimumFractionDigits: 1,
+});
+export const pct = new Intl.NumberFormat("en-US", {
+  style: "percent",
+  maximumFractionDigits: 0,
+});
 
 /** Round people counts so estimates do not look more precise than they are. */
 export function approx(n: number | null | undefined): string {
@@ -13,11 +19,17 @@ export function approx(n: number | null | undefined): string {
 }
 
 export function compact(n: number | null | undefined): string {
-  return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(Number(n ?? 0));
+  return new Intl.NumberFormat("en-US", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(Number(n ?? 0));
 }
 
 const ICT = "Asia/Bangkok";
-export function ictDate(iso: string | null | undefined, withTime = true): string {
+export function ictDate(
+  iso: string | null | undefined,
+  withTime = true,
+): string {
   if (!iso) return "-";
   return new Intl.DateTimeFormat("en-GB", {
     timeZone: ICT,
@@ -57,4 +69,20 @@ export const LEVEL_STYLE = {
   emergency: "bg-red-700 text-white",
   warning: "bg-orange-500 text-white",
   watch: "bg-amber-200 text-amber-950",
+} as const;
+
+// Flood outlook levels (forecast). Always shown with the level name, never colour alone.
+export const OUTLOOK_STYLE = {
+  normal:
+    "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
+  watch: "bg-amber-200 text-amber-950",
+  warning: "bg-orange-500 text-white",
+  severe: "bg-red-700 text-white",
+} as const;
+
+export const OUTLOOK_LABEL = {
+  normal: "Normal",
+  watch: "Watch",
+  warning: "Warning",
+  severe: "Severe",
 } as const;

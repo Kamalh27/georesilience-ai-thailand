@@ -8,7 +8,8 @@ Two Sentinel-1 paths:
        product's own calibration LUT and geocoded with its GCPs (no terrain flattening, which
        is acceptable on the flat flood plains this is used for; the slope mask removes the rest).
 
-Everything is returned on one common grid: UTM 47N (EPSG:32647), 10 m, AOI-aligned.
+Everything is returned on one common grid: the AOI's UTM zone (47N = EPSG:32647 for most of
+Thailand, 48N east of 102°E), 10 m, AOI-aligned.
 """
 
 from __future__ import annotations
@@ -34,7 +35,15 @@ from shapely.geometry import box, shape
 
 from .config import settings
 
-GRID_CRS = "EPSG:32647"
+GRID_CRS = "EPSG:32647"  # default (UTM 47N); make_grid picks the AOI's own zone
+
+
+def utm_crs(bbox4326) -> str:
+    """WGS 84 / UTM zone of the bbox centre (north or south)."""
+    lon = (bbox4326[0] + bbox4326[2]) / 2
+    lat = (bbox4326[1] + bbox4326[3]) / 2
+    zone = min(60, max(1, int((lon + 180) // 6) + 1))
+    return f"EPSG:{(32600 if lat >= 0 else 32700) + zone}"
 # GDAL geolocation method for GRD GCPs: thin-plate spline follows the dense-enough GCP grid
 # far better than a single polynomial over a 250 km scene.
 _SRC_METHOD: str | None = None  # "GCP_TPS" tested: worse than polynomial (corr 0.75 vs 0.87 after shift)
@@ -59,11 +68,12 @@ class Grid:
 
 
 def make_grid(bbox4326: list[float] | tuple[float, ...]) -> Grid:
-    x0, y0, x1, y1 = transform_bounds("EPSG:4326", GRID_CRS, *bbox4326)
+    crs = utm_crs(bbox4326)
+    x0, y0, x1, y1 = transform_bounds("EPSG:4326", crs, *bbox4326)
     x0, y1 = np.floor(x0 / RES) * RES, np.ceil(y1 / RES) * RES
     w, h = int(np.ceil((x1 - x0) / RES)), int(np.ceil((y1 - y0) / RES))
     w, h = w - w % 4, h - h % 4  # multiple of the OlmoEarth patch size
-    return Grid(GRID_CRS, Affine(RES, 0, x0, 0, -RES, y1), w, h, tuple(bbox4326))
+    return Grid(crs, Affine(RES, 0, x0, 0, -RES, y1), w, h, tuple(bbox4326))
 
 
 def catalog() -> pystac_client.Client:

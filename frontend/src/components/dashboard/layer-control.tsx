@@ -7,29 +7,76 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
-const GROUPS: { title: string; items: { key: LayerKey; label: string; swatch: string }[] }[] = [
+const GROUPS: {
+  title: string;
+  items: { key: LayerKey; label: string; swatch: string }[];
+}[] = [
   {
     title: "Flood",
     items: [
-      { key: "flood", label: "Flood: high · medium · urban?", swatch: "linear-gradient(90deg,#1d4ed8 33%,#60a5fa 33% 66%,#f97316 66%)" },
-      { key: "probability", label: "Water probability (model)", swatch: "linear-gradient(90deg,#bfdbfe,#1d4ed8)" },
-      { key: "change", label: "Backscatter change Δσ⁰", swatch: "linear-gradient(90deg,#2563eb,#f8fafc,#ea580c)" },
+      {
+        key: "flood",
+        label: "Flood: high · medium · urban?",
+        swatch:
+          "linear-gradient(90deg,#1d4ed8 33%,#60a5fa 33% 66%,#f97316 66%)",
+      },
+      {
+        key: "probability",
+        label: "Water probability (model)",
+        swatch: "linear-gradient(90deg,#bfdbfe,#1d4ed8)",
+      },
+      {
+        key: "change",
+        label: "Backscatter change Δσ⁰",
+        swatch: "linear-gradient(90deg,#2563eb,#f8fafc,#ea580c)",
+      },
     ],
   },
   {
     title: "Impact & risk",
     items: [
-      { key: "buildings", label: "Buildings (red affected, amber possible)", swatch: "linear-gradient(90deg,#dc2626 50%,#f59e0b 50%)" },
-      { key: "facilities", label: "Health · schools · emergency", swatch: "#e11d48" },
-      { key: "risk_cells", label: "Risk grid (500 m hexagons)", swatch: "linear-gradient(90deg,#fcd34d,#b91c1c)" },
+      {
+        key: "buildings",
+        label: "Buildings (red affected, amber possible)",
+        swatch: "linear-gradient(90deg,#dc2626 50%,#f59e0b 50%)",
+      },
+      {
+        key: "facilities",
+        label: "Health · schools · emergency",
+        swatch: "#e11d48",
+      },
+      {
+        key: "risk_cells",
+        label: "Risk grid (500 m hexagons)",
+        swatch: "linear-gradient(90deg,#fcd34d,#b91c1c)",
+      },
       { key: "risk_districts", label: "District risk", swatch: "#ea580c" },
+    ],
+  },
+  {
+    title: "Ground reports",
+    items: [
+      {
+        key: "ground",
+        label: "Reports (green agrees, red missed, amber dry)",
+        swatch:
+          "linear-gradient(90deg,#16a34a 33%,#dc2626 33% 66%,#f59e0b 66%)",
+      },
     ],
   },
   {
     title: "Sentinel-1 radar",
     items: [
-      { key: "sar_post", label: "Post-event VV (dB)", swatch: "linear-gradient(90deg,#111,#eee)" },
-      { key: "sar_pre", label: "Baseline VV (dB)", swatch: "linear-gradient(90deg,#111,#eee)" },
+      {
+        key: "sar_post",
+        label: "Post-event VV (dB)",
+        swatch: "linear-gradient(90deg,#111,#eee)",
+      },
+      {
+        key: "sar_pre",
+        label: "Baseline VV (dB)",
+        swatch: "linear-gradient(90deg,#111,#eee)",
+      },
     ],
   },
 ];
@@ -69,21 +116,39 @@ export function LayerControl({
       </ToggleGroup>
       {GROUPS.map((g) => (
         <div key={g.title} className="mt-2">
-          <div className="mb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">{g.title}</div>
+          <div className="mb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+            {g.title}
+          </div>
           <div className="space-y-1.5">
             {g.items.map((it) => (
-              <div key={it.key} className="flex items-center justify-between gap-2">
-                <Label htmlFor={`layer-${it.key}`} className="flex cursor-pointer items-center gap-2 text-xs font-normal">
-                  <span className="h-2.5 w-4 shrink-0 rounded-sm border" style={{ background: it.swatch }} />
+              <div
+                key={it.key}
+                className="flex items-center justify-between gap-2"
+              >
+                <Label
+                  htmlFor={`layer-${it.key}`}
+                  className="flex cursor-pointer items-center gap-2 text-xs font-normal"
+                >
+                  <span
+                    className="h-2.5 w-4 shrink-0 rounded-sm border"
+                    style={{ background: it.swatch }}
+                  />
                   {it.label}
                 </Label>
-                <Switch id={`layer-${it.key}`} size="sm" checked={layers[it.key]} onCheckedChange={(v) => setLayer(it.key, v)} />
+                <Switch
+                  id={`layer-${it.key}`}
+                  size="sm"
+                  checked={layers[it.key]}
+                  onCheckedChange={(v) => setLayer(it.key, v)}
+                />
               </div>
             ))}
           </div>
         </div>
       ))}
-      <p className="mt-2 text-[10px] leading-snug text-muted-foreground">Building footprints appear from zoom 12.</p>
+      <p className="mt-2 text-[10px] leading-snug text-muted-foreground">
+        Building footprints appear from zoom 12.
+      </p>
     </div>
   );
 }
