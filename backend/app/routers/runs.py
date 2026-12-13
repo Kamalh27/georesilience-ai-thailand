@@ -23,9 +23,33 @@ async def list_aois():
         """SELECT a.id, a.slug, a.name, a.name_th, a.description, a.active,
                   ST_AsGeoJSON(a.geom)::json AS geometry,
                   ARRAY[ST_XMin(a.geom), ST_YMin(a.geom), ST_XMax(a.geom), ST_YMax(a.geom)] AS bbox,
+                  round((ST_Area(a.geom::geography) / 1e6)::numeric, 1)::float AS area_km2,
                   (SELECT max(acquired_at) FROM scenes s WHERE ST_Intersects(s.footprint, a.geom)) AS latest_scene,
-                  (SELECT count(*) FROM flood_runs r WHERE r.aoi_id = a.id AND r.status = 'succeeded') AS runs
-           FROM aois a ORDER BY a.id"""
+                  a.monitor_start, a.monitor_end, a.auto_alerts, a.user_defined, a.setup_status, a.setup_message,
+                  a.setup_progress, a.backfilled_at, a.last_polled_at, a.created_at,
+                  CASE WHEN a.setup_status <> 'ready' THEN a.setup_status
+                       WHEN NOT a.active THEN 'paused'
+                       WHEN a.monitor_end < CURRENT_DATE THEN 'ended'
+                       WHEN a.monitor_start > CURRENT_DATE THEN 'scheduled'
+                       WHEN a.backfilled_at IS NULL OR q.backfill_open > 0 THEN 'backfilling'
+                       ELSE 'monitoring' END AS monitor_state,
+                  q.succeeded AS runs, q.succeeded, q.queued, q.running, q.failed, q.backfill_total, q.backfill_open,
+                  q.last_run_id, q.last_acquired,
+                  (SELECT count(*) FROM alerts al JOIN flood_runs r ON r.id = al.run_id
+                    WHERE r.aoi_id = a.id AND al.status = 'draft') AS draft_alerts
+           FROM aois a
+           CROSS JOIN LATERAL (
+               SELECT count(*) FILTER (WHERE r.status = 'succeeded') AS succeeded,
+                      count(*) FILTER (WHERE r.status = 'queued') AS queued,
+                      count(*) FILTER (WHERE r.status = 'running') AS running,
+                      count(*) FILTER (WHERE r.status = 'failed') AS failed,
+                      count(*) FILTER (WHERE r.trigger = 'backfill') AS backfill_total,
+                      count(*) FILTER (WHERE r.trigger = 'backfill' AND r.status IN ('queued', 'running')) AS backfill_open,
+                      (array_agg(r.id ORDER BY r.acquired_at DESC NULLS LAST) FILTER (WHERE r.status = 'succeeded'))[1]
+                          AS last_run_id,
+                      max(r.acquired_at) FILTER (WHERE r.status = 'succeeded') AS last_acquired
+               FROM flood_runs r WHERE r.aoi_id = a.id) q
+           ORDER BY a.id"""
     )
 
 

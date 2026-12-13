@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     # Simplification tolerance (degrees) for GeoJSON sent to the browser (~5 m).
     simplify_deg: float = 0.00005
+    # Sentinel-1 pass preview for new monitoring areas (Planetary Computer STAC /search by default)
+    stac_search_url: str | None = None
+    nrt_poll_minutes: int = 60   # shown in the UI; the worker reads the same NRT_POLL_MINUTES variable
 
 
 settings = Settings()

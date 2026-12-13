@@ -14,17 +14,12 @@ DROP FUNCTION IF EXISTS worldpop_sum(geometry);
 CREATE OR REPLACE FUNCTION worldpop_sum(g geometry)
 RETURNS double precision
 LANGUAGE sql STABLE PARALLEL SAFE AS $$
-    WITH px AS (
-        SELECT (ST_PixelAsPolygons(ST_Clip(w.rast, 1, g, true), 1, true)).*
-        FROM worldpop w
-        WHERE ST_Intersects(w.rast, g)
-    )
     SELECT COALESCE(SUM(
-        CASE WHEN val IS NULL OR val < 0 THEN 0
-             WHEN ST_CoveredBy(px.geom, g) THEN val
-             ELSE val * ST_Area(ST_Intersection(px.geom, g)) / NULLIF(ST_Area(px.geom), 0)
+        CASE WHEN ST_CoveredBy(w.geom, g) THEN w.pop
+             ELSE w.pop * ST_Area(ST_Intersection(w.geom, g)) / NULLIF(ST_Area(w.geom), 0)
         END), 0)
-    FROM px;
+    FROM worldpop_px w
+    WHERE ST_Intersects(w.geom, g);
 $$;
 
 
@@ -57,10 +52,8 @@ BEGIN
 
     -- WorldPop pixels (polygon + centre)
     CREATE TEMP TABLE _px AS
-        SELECT p.val, p.geom, ST_Centroid(p.geom) AS pt
-        FROM (SELECT (ST_PixelAsPolygons(ST_Clip(w.rast, 1, v_buf, true), 1, true)).*
-              FROM worldpop w WHERE ST_Intersects(w.rast, v_buf)) p
-        WHERE p.val > 0;
+        SELECT w.pop AS val, w.geom, ST_Centroid(w.geom) AS pt
+        FROM worldpop_px w WHERE w.geom && v_buf AND ST_Intersects(w.geom, v_buf) AND w.pop > 0;
     CREATE INDEX ON _px USING gist (geom);
     CREATE INDEX ON _px USING gist (pt);
 
@@ -93,7 +86,9 @@ BEGIN
 
     CREATE TEMP TABLE _fac AS
         SELECT x.id, x.category, x.geom,
-               EXISTS (SELECT 1 FROM _flood f WHERE ST_DWithin(x.geom::geography, f.geom::geography, 25)) AS affected
+               -- index prefilter (0.0005° >= 50 m everywhere in Thailand), then the exact 25 m test
+               EXISTS (SELECT 1 FROM _flood f WHERE f.geom && ST_Expand(x.geom, 0.0005)
+                         AND ST_DWithin(x.geom::geography, f.geom::geography, 25)) AS affected
         FROM facilities x WHERE x.geom && ST_Expand(v_aoi, 0.2);
     CREATE INDEX ON _fac USING gist (geom);
 

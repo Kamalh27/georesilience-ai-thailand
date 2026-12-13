@@ -5,7 +5,9 @@ Run:  uvicorn app.main:app --reload --port 8000     (docs at /docs)
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -15,13 +17,18 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .db import fetch_one, pool
-from .routers import alerts, layers, runs
+from .routers import alerts, layers, monitor, runs
+from .services import autoalerts
+
+logging.basicConfig(level=logging.INFO)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await pool.open()
+    task = asyncio.create_task(autoalerts.loop())  # drafts alerts for finished monitoring runs
     yield
+    task.cancel()
     await pool.close()
 
 
@@ -35,7 +42,7 @@ app = FastAPI(
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 
-for r in (runs.router, layers.router, alerts.router):
+for r in (runs.router, monitor.router, layers.router, alerts.router):
     app.include_router(r, prefix="/api")
 
 settings.products_dir.mkdir(parents=True, exist_ok=True)

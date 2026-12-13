@@ -9,6 +9,7 @@ import {
   Loader2,
   Megaphone,
   Radar,
+  RadioTower,
   ShieldAlert,
   Satellite,
   Waves,
@@ -20,6 +21,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AlertsPanel } from "@/components/dashboard/alerts-panel";
+import { WorkerStatusPill } from "@/components/monitor/worker-status";
 import { EvidencePanel } from "@/components/dashboard/evidence-panel";
 import { ImpactPanel } from "@/components/dashboard/impact-panel";
 import { LayerControl } from "@/components/dashboard/layer-control";
@@ -57,7 +59,11 @@ const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
 };
 
 function runLabel(r: Run) {
-  const when = r.acquired_at ? ictDate(r.acquired_at) : `queued ${ictDate(r.created_at)}`;
+  const when = r.acquired_at
+    ? ictDate(r.acquired_at)
+    : r.post_date
+      ? `pass ${ictDate(r.post_date, false)}`
+      : `queued ${ictDate(r.created_at)}`;
   return `${when}${r.platform ? ` · ${r.platform.replace(/sentinel-/i, "S")}` : ""}${r.status !== "succeeded" ? ` · ${r.status}` : ""}`;
 }
 
@@ -79,23 +85,28 @@ function bboxOf(geom: Geometry): [number, number, number, number] {
   return [x0, y0, x1, y1];
 }
 
-export function Dashboard() {
+export function Dashboard({ initialAoi = null }: { initialAoi?: string | null }) {
   const qc = useQueryClient();
-  const [pickedAoi, setAoiSlug] = useState<string | null>(null);
+  const [pickedAoi, setAoiSlug] = useState<string | null>(initialAoi);
   const [pickedRun, setRunId] = useState<number | null>(null);
   const [layers, setLayers] = useState(DEFAULT_LAYERS);
   const [basemap, setBasemap] = useState<Basemap>("streets");
   const [focus, setFocus] = useState<FocusTarget>(null);
   const [tab, setTab] = useState("impact");
 
-  const aois = useQuery({ queryKey: ["aois"], queryFn: api.aois });
+  // Monitoring areas update in the background (worker), so poll gently.
+  const aois = useQuery({ queryKey: ["aois"], queryFn: api.aois, refetchInterval: 30_000 });
   // Default selection (derived, not stored): first AOI with results, then its newest successful run.
-  const aoiSlug = pickedAoi ?? (aois.data?.find((a) => a.runs > 0) ?? aois.data?.[0])?.slug ?? null;
+  const aoiSlug =
+    (aois.data?.some((a) => a.slug === pickedAoi) ? pickedAoi : null) ??
+    (aois.data?.find((a) => a.runs > 0) ?? aois.data?.[0])?.slug ??
+    null;
   const runs = useQuery({
     queryKey: ["runs", aoiSlug],
     queryFn: () => api.runs(aoiSlug ?? undefined),
     enabled: !!aoiSlug,
-    refetchInterval: (q) => (q.state.data?.some((r) => r.status === "queued" || r.status === "running") ? 4000 : false),
+    // fast while a run is in progress; otherwise still pick up runs the worker queues automatically
+    refetchInterval: (q) => (q.state.data?.some((r) => r.status === "queued" || r.status === "running") ? 4000 : 30_000),
   });
 
   const runId =
@@ -105,7 +116,16 @@ export function Dashboard() {
 
   const aoi = aois.data?.find((a) => a.slug === aoiSlug);
   const run = runs.data?.find((r) => r.id === runId);
-  const active = runs.data?.find((r) => r.status === "queued" || r.status === "running");
+  const running = runs.data?.find((r) => r.status === "running");
+  const active = running ?? runs.data?.find((r) => r.status === "queued");
+  const waiting = (runs.data ?? []).filter((r) => r.status === "queued").length - (running ? 0 : 1);
+  const alerts = useQuery({
+    queryKey: ["alerts", runId],
+    queryFn: () => api.alerts(runId!),
+    enabled: !!runId && run?.status === "succeeded",
+    refetchInterval: 30_000, // drafts are written automatically after each run
+  });
+  const draftDistricts = new Set((alerts.data ?? []).filter((a) => a.status === "draft").map((a) => a.admin_id)).size;
 
   useEffect(() => {
     // Refresh dependent data once a running job finishes.
@@ -218,7 +238,11 @@ export function Dashboard() {
           )}
           <Button size="sm" onClick={() => queue.mutate()} disabled={!aoiSlug || queue.isPending || !!active}>
             {active ? <Loader2 className="animate-spin" /> : <Activity />}
-            {active ? `Mapping… ${Math.round((active.progress ?? 0) * 100)}%` : "Map latest pass"}
+            {!active ? "Map latest pass" : active.status === "queued" ? "Queued" : `Mapping… ${Math.round((active.progress ?? 0) * 100)}%`}
+          </Button>
+          <WorkerStatusPill />
+          <Button size="sm" variant="outline" nativeButton={false} render={<Link href="/monitor" />}>
+            <RadioTower /> Monitor
           </Button>
           <Button size="sm" variant="outline" nativeButton={false} render={<Link href="/methods" />}>
             <BookOpen /> Methods
@@ -230,7 +254,10 @@ export function Dashboard() {
         <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-1.5 text-xs">
           <Loader2 className="size-3.5 animate-spin text-primary" />
           <span className="font-medium">Run #{active.id}</span>
-          <span className="text-muted-foreground">{active.message ?? active.status}</span>
+          <span className="text-muted-foreground">
+            {active.status === "queued" ? "waiting for the worker" : (active.message ?? active.status)}
+            {waiting > 0 && ` · ${waiting} more pass${waiting === 1 ? "" : "es"} queued`}
+          </span>
           <Progress value={(active.progress ?? 0) * 100} className="ml-auto w-48" />
         </div>
       )}
@@ -238,6 +265,27 @@ export function Dashboard() {
       {/* ---------------- Body ---------------- */}
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-[400px] shrink-0 flex-col border-r">
+          {aoi && aoi.monitor_state !== "monitoring" && (
+            <div className="flex gap-2 border-b bg-sky-50 px-4 py-2 text-[11px] text-sky-950">
+              <RadioTower className="mt-0.5 size-3.5 shrink-0" />
+              <span>
+                {
+                  {
+                    pending: "New monitoring area: waiting for the worker to load exposure data.",
+                    loading: `Setting up this area: ${aoi.setup_message ?? ""}`,
+                    failed: `Setup failed: ${aoi.setup_message ?? ""}`,
+                    paused: "Monitoring is paused for this area. Results below are from earlier passes.",
+                    ended: `Monitoring window ended on ${ictDate(aoi.monitor_end, false)}.`,
+                    scheduled: `Monitoring starts on ${ictDate(aoi.monitor_start, false)}.`,
+                    backfilling: `Back-filling past passes: ${aoi.backfill_total - aoi.backfill_open} of ${aoi.backfill_total} mapped. New maps appear here as they finish.`,
+                  }[aoi.monitor_state]
+                }{" "}
+                <Link href="/monitor" className="underline">
+                  Manage areas
+                </Link>
+              </span>
+            </div>
+          )}
           {run?.is_demo && (
             <div className="flex gap-2 border-b bg-amber-50 px-4 py-2 text-[11px] text-amber-900">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
@@ -269,6 +317,11 @@ export function Dashboard() {
                   </TabsTrigger>
                   <TabsTrigger value="alerts" className="text-xs">
                     <Megaphone /> Alerts
+                    {draftDistricts > 0 && (
+                      <Badge variant="secondary" className="h-4 px-1 text-[10px]" title="Districts with draft alerts awaiting review">
+                        {draftDistricts}
+                      </Badge>
+                    )}
                   </TabsTrigger>
                   <TabsTrigger value="evidence" className="text-xs">
                     <FlaskConical /> Evidence
@@ -299,7 +352,9 @@ export function Dashboard() {
                 ? "Loading…"
                 : run
                   ? `Run #${run.id} is ${run.status}.`
-                  : "No flood map for this area yet. Use “Map latest pass” to process the newest Sentinel-1 acquisition."}
+                  : aoi && aoi.setup_status !== "ready"
+                    ? "This area is being set up. Its first flood maps appear here automatically."
+                    : "No flood map for this area yet. New Sentinel-1 passes are mapped automatically, or use “Map latest pass” now."}
             </div>
           )}
         </aside>

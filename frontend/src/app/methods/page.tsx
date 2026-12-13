@@ -7,12 +7,12 @@ const STEPS = [
   {
     n: "1",
     t: "Detect new passes",
-    d: "A worker polls the Planetary Computer STAC catalogue every hour for Sentinel-1 passes over each monitored area. It takes GRD scenes within hours of acquisition and terrain-corrected RTC when published.",
+    d: "Users draw a monitoring area and a time window. A worker loads its exposure data, maps every past pass in the window, then polls the Planetary Computer STAC catalogue every hour for new Sentinel-1 passes. It takes GRD scenes within hours of acquisition and terrain-corrected RTC when published.",
   },
   {
     n: "2",
     t: "Prepare radar",
-    d: "VV/VH backscatter goes onto one 10 m UTM 47N grid. The baseline is the median of up to 6 same-orbit passes from 1–5 months before the event. A Lee filter is applied for the change test only.",
+    d: "VV/VH backscatter goes onto one 10 m grid in the area's UTM zone (47N, or 48N east of 102°E). The baseline is the median of up to 6 same-orbit passes from 1–5 months before the event. A Lee filter is applied for the change test only.",
   },
   {
     n: "3",

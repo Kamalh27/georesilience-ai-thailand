@@ -13,6 +13,68 @@ export type Aoi = {
   bbox: [number, number, number, number];
   latest_scene: string | null;
   runs: number;
+  area_km2: number;
+  monitor_start: string | null;
+  monitor_end: string | null;
+  auto_alerts: boolean;
+  user_defined: boolean;
+  setup_status: "pending" | "loading" | "ready" | "failed";
+  setup_message: string | null;
+  setup_progress: number;
+  backfilled_at: string | null;
+  last_polled_at: string | null;
+  created_at: string;
+  monitor_state: MonitorState;
+  succeeded: number;
+  queued: number;
+  running: number;
+  failed: number;
+  backfill_total: number;
+  backfill_open: number;
+  last_run_id: number | null;
+  last_acquired: string | null;
+  draft_alerts: number;
+};
+
+export type MonitorState =
+  | "pending"
+  | "loading"
+  | "failed"
+  | "paused"
+  | "ended"
+  | "scheduled"
+  | "backfilling"
+  | "monitoring";
+
+export type BBox = [number, number, number, number];
+
+export type MonitorWindow = { bbox: BBox; monitor_start: string; monitor_end: string | null };
+
+export type AreaPreview = {
+  area_km2: number;
+  provinces: string[];
+  overlaps: string[];
+  passes: {
+    date: string;
+    time: string;
+    platform: string;
+    relative_orbit: number;
+    orbit_state: string;
+    collections: string[];
+    coverage: number;
+  }[];
+  backfill_passes: number;
+  minutes_per_run: number;
+  backfill_minutes: number;
+  ongoing: boolean;
+  stac_error: string | null;
+};
+
+export type WorkerStatus = {
+  online: boolean;
+  workers: { id: string; state: string; detail: string | null; started_at: string; heartbeat: string; alive: boolean }[];
+  queue: { queued: number; running: number; failed_24h: number };
+  poll_minutes: number;
 };
 
 export type ImpactSummary = {
@@ -197,12 +259,32 @@ export type ModelCard = Record<
   }
 >;
 
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public detail: string,
+  ) {
+    super(ApiError.readable(status, detail));
+  }
+
+  // FastAPI sends {"detail": "..."} or, for validation errors, {"detail": [{"msg": "..."}]}.
+  static readable(status: number, body: string): string {
+    try {
+      const d = JSON.parse(body).detail;
+      if (typeof d === "string") return d;
+      if (Array.isArray(d)) return d.map((x) => String(x.msg).replace(/^Value error, /, "")).join("; ");
+    } catch {}
+    return `${status}: ${body.slice(0, 200)}`;
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, headers: { "Content-Type": "application/json", ...init?.headers } });
   if (!res.ok) {
     const detail = await res.text();
-    throw new Error(`${res.status} ${res.statusText}: ${detail.slice(0, 200)}`);
+    throw new ApiError(res.status, detail);
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
@@ -220,6 +302,14 @@ export const api = {
   queueRun: (body: { aoi: string; date?: string; event_name?: string }) =>
     request<{ id: number; status: string }>("/api/runs", { method: "POST", body: JSON.stringify(body) }),
   model: () => request<ModelCard>("/api/model"),
+  workerStatus: () => request<WorkerStatus>("/api/worker/status"),
+  previewArea: (body: MonitorWindow) =>
+    request<AreaPreview>("/api/aois/preview", { method: "POST", body: JSON.stringify(body) }),
+  createArea: (body: MonitorWindow & { name: string; name_th?: string | null; auto_alerts: boolean }) =>
+    request<{ id: number; slug: string; setup_status: string }>("/api/aois", { method: "POST", body: JSON.stringify(body) }),
+  updateArea: (slug: string, body: { active?: boolean; monitor_end?: string | null; auto_alerts?: boolean; retry_setup?: boolean }) =>
+    request(`/api/aois/${slug}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteArea: (slug: string) => request<void>(`/api/aois/${slug}`, { method: "DELETE" }),
 };
 
 export const layerUrl = {
