@@ -86,3 +86,19 @@ export const OUTLOOK_LABEL = {
   warning: "Warning",
   severe: "Severe",
 } as const;
+
+// Monitoring runs get generated names ("NRT 2026-11-24 sentinel-1c", "Back-fill ...", "Manual check ...");
+// older event runs carried the pass in the name ("<event> · 2022-10-05 SENTINEL-1A").
+const GENERATED_NAME = /^(NRT|Back-fill|Manual check)\b/i;
+
+/** The flood event a run belongs to, or null for a routine monitoring pass. */
+export function eventTitle(name: string | null | undefined): string | null {
+  if (!name || GENERATED_NAME.test(name)) return null;
+  return name.replace(/\s*·\s*\d{4}-\d{2}-\d{2}.*$/, "").trim() || null;
+}
+
+/** "sentinel-1d" / "SENTINEL-1A" -> "Sentinel-1D". */
+export function satName(platform: string | null | undefined): string {
+  if (!platform) return "";
+  return platform.replace(/^sentinel-(\w+)$/i, (_, s: string) => `Sentinel-${s.toUpperCase()}`);
+}
