@@ -14,6 +14,7 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
+  ReferenceDot,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -23,7 +24,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import type { DistrictImpact, Impact, Run } from "@/lib/api";
 import { api } from "@/lib/api";
-import { approx, ictDate, nf1 } from "@/lib/format";
+import { approx, eventTitle, ictDate, nf1 } from "@/lib/format";
 
 function Kpi({
   icon: Icon,
@@ -63,6 +64,17 @@ export function ImpactPanel({
     queryKey: ["timeline", run.id],
     queryFn: () => api.timeline(run.id),
   });
+  const points = (timeline.data ?? []).map((t) => ({
+    ...t,
+    day: new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Bangkok",
+      day: "numeric",
+      month: "short",
+    }).format(new Date(t.acquired_at)),
+    when: ictDate(t.acquired_at),
+  }));
+  const byId = new Map(points.map((p) => [p.id, p]));
+  const current = byId.get(run.id);
   const s = impact?.summary;
   if (!impact || !s) return <Skeleton className="h-64 w-full" />;
   const affected = impact.districts.filter((d) => d.flooded_km2 > 0.01);
@@ -123,30 +135,33 @@ export function ImpactPanel({
         </div>
       )}
 
-      {timeline.data && timeline.data.length > 1 && (
+      {points.length > 1 && (
         <div className="rounded-lg border p-3">
-          <div className="mb-2 text-xs font-medium text-muted-foreground">
-            Event evolution · flooded area per Sentinel-1 pass
+          <div className="mb-2 text-xs text-muted-foreground">
+            <div className="font-medium">
+              Event evolution · flooded area per Sentinel-1 pass
+            </div>
+            <div className="text-[11px]">
+              {eventTitle(run.event_name) ?? "Monitoring passes"} ·{" "}
+              {ictDate(points[0].acquired_at, false)} to{" "}
+              {ictDate(points[points.length - 1].acquired_at, false)}
+            </div>
           </div>
           <div className="h-32">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={timeline.data.map((t) => ({
-                  ...t,
-                  label: ictDate(t.acquired_at, false),
-                }))}
-                margin={{ left: -18, right: 4, top: 4 }}
-              >
+              <AreaChart data={points} margin={{ left: -18, right: 8, top: 6 }}>
                 <CartesianGrid
                   strokeDasharray="3 3"
                   vertical={false}
                   stroke="var(--border)"
                 />
                 <XAxis
-                  dataKey="label"
+                  dataKey="id"
+                  tickFormatter={(id) => byId.get(id)?.day ?? ""}
                   tick={{ fontSize: 10 }}
                   tickLine={false}
                   axisLine={false}
+                  minTickGap={12}
                 />
                 <YAxis
                   tick={{ fontSize: 10 }}
@@ -155,6 +170,7 @@ export function ImpactPanel({
                 />
                 <Tooltip
                   contentStyle={{ fontSize: 12, borderRadius: 8 }}
+                  labelFormatter={(id) => byId.get(Number(id))?.when ?? ""}
                   formatter={(v) => [`${nf1.format(Number(v))} km²`, "Flooded"]}
                 />
                 <Area
@@ -164,7 +180,19 @@ export function ImpactPanel({
                   fill="var(--chart-1)"
                   fillOpacity={0.25}
                   strokeWidth={2}
+                  dot={{ r: 2.5, strokeWidth: 0, fill: "var(--chart-1)" }}
+                  isAnimationActive={false}
                 />
+                {current && (
+                  <ReferenceDot
+                    x={current.id}
+                    y={current.flooded_km2 ?? 0}
+                    r={5}
+                    fill="var(--chart-1)"
+                    stroke="var(--background)"
+                    strokeWidth={2}
+                  />
+                )}
               </AreaChart>
             </ResponsiveContainer>
           </div>

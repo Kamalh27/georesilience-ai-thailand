@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -129,16 +130,49 @@ async def run_impact(run_id: int):
             "districts": districts}
 
 
+# Monitoring passes carry per-pass names ("NRT 2026-11-24 sentinel-1d"); anything else names an event.
+MONITOR_NAME = re.compile(r"^(NRT|Back-fill|Manual check)\b", re.I)
+EPISODE_GAP = dt.timedelta(days=30)
+
+
+def _event_key(name: str | None) -> str | None:
+    return None if not name or MONITOR_NAME.match(name) else name.strip()
+
+
+def same_event(rows: list[dict], run_id: int) -> list[dict]:
+    """The passes of the selected run's flood event, oldest first.
+
+    Named event runs group by name. Monitoring passes group into episodes: a gap of more
+    than EPISODE_GAP between consecutive passes starts a new one. One area can then hold
+    floods from different years without the chart joining them into one line.
+    """
+    target = next((r for r in rows if r["id"] == run_id), None)
+    if target is None:
+        return []
+    key = _event_key(target["event_name"])
+    if key is not None:
+        return [r for r in rows if _event_key(r["event_name"]) == key]
+    episode: list[dict] = []
+    for r in (r for r in rows if _event_key(r["event_name"]) is None):
+        if episode and r["acquired_at"] - episode[-1]["acquired_at"] > EPISODE_GAP:
+            if any(e["id"] == run_id for e in episode):
+                break
+            episode = []
+        episode.append(r)
+    return episode
+
+
 @router.get("/runs/{run_id}/timeline")
 async def run_timeline(run_id: int):
-    """Flooded area / affected people for every succeeded run of the same AOI (event evolution)."""
-    return await fetch_all(
+    """Flooded area / affected people for every pass of the selected run's event (event evolution)."""
+    rows = await fetch_all(
         """SELECT r.id, r.acquired_at, r.event_name, r.is_demo,
                   (r.metrics->'impact'->>'flooded_km2')::float AS flooded_km2,
                   (r.metrics->'impact'->>'population_affected')::float AS population_affected,
                   (r.metrics->'impact'->>'buildings_affected')::int AS buildings_affected
            FROM flood_runs r
            WHERE r.aoi_id = (SELECT aoi_id FROM flood_runs WHERE id = %s) AND r.status = 'succeeded'
-           ORDER BY r.acquired_at""",
+           ORDER BY r.acquired_at, r.id""",
         (run_id,),
     )
+    return same_event(rows, run_id)
