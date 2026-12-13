@@ -10,14 +10,16 @@ import json
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .db import fetch_one, pool
 from .routers import alerts, layers, monitor, outlook, reports, runs
+from .security import officer_ok
 from .services import autoalerts
 from .services import outlook as outlook_service
 
@@ -44,6 +46,20 @@ app = FastAPI(
     "impact and risk analytics in PostGIS, and human-reviewed Thai/English alerts.",
     lifespan=lifespan,
 )
+# Writes anyone may make: the public ground-report form. Every other POST / PATCH / PUT / DELETE
+# needs the officer key when MODERATION_KEY is set (stop-gap until real officer accounts).
+PUBLIC_WRITES = {("POST", "/api/reports")}
+
+
+@app.middleware("http")
+async def officer_key(request: Request, call_next):
+    if (request.method not in ("GET", "HEAD", "OPTIONS")
+            and (request.method, request.url.path.rstrip("/")) not in PUBLIC_WRITES
+            and not officer_ok(request.headers.get("x-moderation-key"))):
+        return JSONResponse({"detail": "officer key required"}, status_code=401)
+    return await call_next(request)
+
+
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 

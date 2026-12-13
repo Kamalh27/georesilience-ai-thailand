@@ -1,0 +1,12 @@
+# Build context for backend/Dockerfile and ml/Dockerfile (repo root); the web app uses frontend/.dockerignore
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/node_modules
+**/.next
+data
+docs
+frontend
+.git
+.env
+*.pdf

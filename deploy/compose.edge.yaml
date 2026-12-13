@@ -1,0 +1,15 @@
+# Overlay: serve the web app through a shared edge (Cloudflare Tunnel -> Traefik -> web).
+# The web container joins the external network "edge-proxy" under EDGE_ALIAS, the name the
+# Traefik route (deploy/edge-route.yml, installed by deploy.sh into EDGE_DYNAMIC_DIR) points to.
+# deploy.sh adds this file when EDGE_DYNAMIC_DIR is set in deploy/.env.
+services:
+  web:
+    networks:
+      default: {}
+      edge-proxy:
+        aliases: ["${EDGE_ALIAS:-georesilience-web}"]
+
+networks:
+  edge-proxy:
+    external: true
+    name: edge-proxy

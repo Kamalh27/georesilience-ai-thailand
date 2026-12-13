@@ -208,8 +208,13 @@ for validation.
 - Training use is a separate opt-in that is never pre-ticked.
 - A moderator can delete a report and its files on request.
 
-Files are stored in `data/crowd/`, which is not in git. Set `MODERATION_KEY` to require a key for
-moderation. This is a stop-gap: a public deployment needs real accounts for officers.
+Files are stored in `data/crowd/`, which is not in git.
+
+Set `MODERATION_KEY` to turn it into an officer key. Every write then needs it in the
+`X-Moderation-Key` header, except the public report form: creating or pausing areas, mapping a
+pass, approving alerts, refreshing the outlook and reviewing reports. The web app asks for the
+key on the first refused action and keeps it for that browser tab only. This is a stop-gap: a
+public deployment needs real accounts for officers.
 
 ## Population data without PostGIS raster
 
@@ -219,8 +224,41 @@ PostgreSQL needs plain PostGIS, not `postgis_raster`. That extension loads GDAL 
 break after a Homebrew upgrade. Databases created before this change keep an unused `worldpop` raster
 table, which you can remove with `DROP TABLE worldpop;`.
 
-Docker: `docker compose up -d` brings up PostGIS, the API, the worker and the web app (see `docker-compose.yml`).
-After the first start, run `docker compose run --rm worker python scripts/load_context.py all` to load the reference data.
+## Past flood events
+
+`ml/scripts/precompute_events.py` maps 12 major floods from October 2022 to September 2026. It covers:
+- Ubon Ratchathani (2022)
+- Chao Phraya (2022, 2024, 2025, 2026)
+- the Deep South (2023, 2024)
+- Nan, Mae Sai and Chiang Mai (2024)
+- Hat Yai (2025)
+- Bangkok (2026)
+
+The script creates the five areas that are missing, then queues one run per Sentinel-1 pass in each
+event's window. Event runs never draft alerts, and event areas are not polled for new passes. Each
+area's worst mapped event becomes the reference for its flood outlook.
+
+```bash
+cd ml && .venv/bin/python scripts/precompute_events.py --dry-run   # list the passes (44)
+cd ml && .venv/bin/python scripts/precompute_events.py             # queue them; the worker maps them
+```
+
+## Deploy (one server, Docker)
+
+`deploy/compose.yaml` runs four containers: PostGIS, the API, the worker (OlmoEarth on CPU, no GPU
+needed) and the web app. Only the web app is published, on `WEB_BIND:WEB_PORT`; it proxies `/api` and
+`/products` to the API.
+
+`deploy/deploy.sh <ssh-host>` copies the code to `~/apps/georesilience`, builds the images on the server
+and starts the stack. On the first deploy it creates `deploy/.env` there, with secrets generated on the
+server.
+
+Add `--data` to replace the server's database and map products with this machine's. The usual way is to
+map past events where there is a GPU or Apple silicon, then ship the results.
+
+```bash
+deploy/deploy.sh myserver --data
+```
 
 ## Repository layout
 

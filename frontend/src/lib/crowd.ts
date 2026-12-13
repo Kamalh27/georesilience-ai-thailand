@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { ApiError } from "@/lib/api";
+import { officerFetch, officerKey } from "@/lib/officer";
 
 // Ground reports: flood observations from people and open sources (backend/app/routers/reports.py).
 
@@ -125,20 +126,11 @@ export const AGREEMENT: Record<
   },
 };
 
-const KEY = "moderationKey";
-export const moderationKey = {
-  get: () =>
-    typeof window === "undefined" ? null : sessionStorage.getItem(KEY),
-  set: (v: string) =>
-    v ? sessionStorage.setItem(KEY, v) : sessionStorage.removeItem(KEY),
-};
+/** Kept for the moderation page; the key itself lives in lib/officer.ts. */
+export const moderationKey = officerKey;
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const key = moderationKey.get();
-  const res = await fetch(path, {
-    ...init,
-    headers: { ...(key ? { "X-Moderation-Key": key } : {}), ...init?.headers },
-  });
+  const res = await officerFetch(path, init);
   if (!res.ok) throw new ApiError(res.status, await res.text());
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;

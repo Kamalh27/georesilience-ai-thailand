@@ -1,4 +1,5 @@
 import type { Polygon } from "geojson";
+import { officerFetch } from "./officer";
 
 // Typed client for the FastAPI backend (proxied through Next.js rewrites at /api).
 
@@ -403,7 +404,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+  const res = await officerFetch(path, {
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },
   });
