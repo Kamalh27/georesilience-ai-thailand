@@ -136,8 +136,8 @@ def queue_passes(slug: str, bbox: list[float], start: dt.date, end: dt.date, tri
             ).fetchone()
         if exists:
             continue
-        if event:
-            name = f"{event} · {g.acquired:%Y-%m-%d} {g.platform}"
+        if event:  # the pass date and satellite are stored on the run and its scene
+            name = event
         else:
             name = f"{'NRT' if trigger == 'nrt' else 'Back-fill'} {g.acquired:%Y-%m-%d} {g.platform}"
         rid = create_run(slug, g.acquired.date(), name, trigger, g.ids[0])

@@ -44,7 +44,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -52,7 +55,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { DistrictImpact, Run } from "@/lib/api";
 import { api, layerUrl } from "@/lib/api";
 import { crowdApi } from "@/lib/crowd";
-import { hoursAgo, ictDate } from "@/lib/format";
+import { eventTitle, hoursAgo, ictDate, satName } from "@/lib/format";
 
 const FloodMap = dynamic(
   () => import("@/components/map/flood-map").then((m) => m.FloodMap),
@@ -79,13 +82,30 @@ const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   ground: true,
 };
 
+/** Selected-pass label: the pass time in ICT (satellite and event are shown under the title). */
 function runLabel(r: Run) {
-  const when = r.acquired_at
-    ? ictDate(r.acquired_at)
-    : r.post_date
-      ? `pass ${ictDate(r.post_date, false)}`
-      : `queued ${ictDate(r.created_at)}`;
-  return `${when}${r.platform ? ` · ${r.platform.replace(/sentinel-/i, "S")}` : ""}${r.status !== "succeeded" ? ` · ${r.status}` : ""}`;
+  if (r.acquired_at) return ictDate(r.acquired_at);
+  if (r.post_date) return `Pass ${ictDate(r.post_date, false)}`;
+  return `Queued ${ictDate(r.created_at)}`;
+}
+
+/** Passes grouped by flood event (most recent first), routine monitoring passes in their own group. */
+function groupRuns(runs: Run[]) {
+  const groups = new Map<string, Run[]>();
+  for (const r of runs) {
+    const key = eventTitle(r.event_name) ?? "Monitoring passes";
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  const t = (r: Run) => new Date(r.acquired_at ?? r.post_date ?? r.created_at).getTime();
+  return [...groups.entries()]
+    .map(([title, rs]) => ({ title, runs: rs.sort((a, b) => t(b) - t(a)) }))
+    .sort((a, b) => t(b.runs[0]) - t(a.runs[0]));
+}
+
+function runHint(r: Run) {
+  if (r.status !== "succeeded") return r.status;
+  const km2 = r.metrics.impact?.flooded_km2;
+  return km2 == null ? "" : `${km2 >= 10 ? Math.round(km2) : km2.toFixed(1)} km²`;
 }
 
 function bboxOf(geom: Geometry): [number, number, number, number] {
@@ -287,12 +307,7 @@ export function Dashboard({
             <SelectContent>
               {aois.data?.map((a) => (
                 <SelectItem key={a.slug} value={a.slug} className="text-xs">
-                  <span>{a.name}</span>
-                  {a.name_th && (
-                    <span className="font-thai text-muted-foreground">
-                      {a.name_th}
-                    </span>
-                  )}
+                  {a.name}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -308,16 +323,26 @@ export function Dashboard({
               <Satellite className="size-3.5 text-muted-foreground" />
               <SelectValue placeholder="Sentinel-1 pass" />
             </SelectTrigger>
-            <SelectContent>
-              {runs.data?.map((r) => (
-                <SelectItem key={r.id} value={r.id} className="text-xs">
-                  {runLabel(r)}
-                  {r.event_name && (
-                    <span className="text-muted-foreground">
-                      {r.event_name}
-                    </span>
-                  )}
-                </SelectItem>
+            <SelectContent
+              className="max-h-96 w-max min-w-(--anchor-width) max-w-[min(26rem,90vw)]"
+              alignItemWithTrigger={false}
+              align="start"
+            >
+              {groupRuns(runs.data ?? []).map((g, i) => (
+                <SelectGroup key={g.title}>
+                  {i > 0 && <SelectSeparator />}
+                  <SelectLabel className="whitespace-nowrap font-medium text-foreground">
+                    {g.title}
+                  </SelectLabel>
+                  {g.runs.map((r) => (
+                    <SelectItem key={r.id} value={r.id} className="text-xs">
+                      <span className="tabular-nums">{runLabel(r)}</span>
+                      <span className="ml-auto pl-4 text-muted-foreground tabular-nums">
+                        {runHint(r)}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
               ))}
             </SelectContent>
           </Select>
@@ -327,10 +352,7 @@ export function Dashboard({
           {latestScene && (
             <div className="hidden items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] text-muted-foreground lg:flex">
               <Radar className="size-3.5 text-primary" />
-              Latest pass {latestScene.platform?.replace(
-                /sentinel-/i,
-                "S",
-              )}{" "}
+              Latest pass {satName(latestScene.platform)}{" "}
               {ictDate(latestScene.acquired_at)} ·{" "}
               {hoursAgo(latestScene.acquired_at)}
               {unprocessed > 0 && (
@@ -456,10 +478,10 @@ export function Dashboard({
               <div className="border-b px-3 py-2">
                 <div className="mb-2">
                   <div className="text-sm font-semibold">
-                    {run.event_name ?? "Flood map"}
+                    {eventTitle(run.event_name) ?? "Flood map, monitoring pass"}
                   </div>
                   <div className="text-[11px] text-muted-foreground">
-                    {run.metrics.processing?.post.platform} ·{" "}
+                    {satName(run.metrics.processing?.post.platform)} ·{" "}
                     {ictDate(run.acquired_at)} ICT ·{" "}
                     {run.metrics.processing?.post.collection ===
                     "sentinel-1-grd"
