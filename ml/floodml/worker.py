@@ -6,8 +6,9 @@ Each loop it, in this order:
    loads WorldPop and Overture buildings / roads / facilities for the bbox.
 2. **Back-fills** each ready area once: queues a run for every Sentinel-1 pass between
    ``monitor_start`` and today (or ``monitor_end``), oldest first, at low priority.
-3. **Polls** for new passes every ``NRT_POLL_MINUTES`` over every active area whose monitoring
-   window is open (GRD fast path + RTC) and queues them at top priority.
+3. **Polls** for new passes every ``NRT_POLL_MINUTES`` (every ``NRT_ALERT_POLL_MINUTES`` while the
+   area's flood outlook is warning or severe) over every active area whose monitoring window is
+   open (GRD fast path + RTC) and queues them at top priority.
 4. **Executes** queued runs one at a time, newest-pass first (``flood_runs`` is the job queue:
    SELECT ... FOR UPDATE SKIP LOCKED, so several workers can share it).
 
@@ -33,6 +34,7 @@ import threading
 import time
 
 from .config import settings
+from .crowd import match_reports
 from .pipeline import create_run, db, execute
 from .sardata import search_passes
 
@@ -204,8 +206,10 @@ def backfill_pending() -> list[int]:
     return queued
 
 
-def poll_new_passes() -> list[int]:
-    """Queue new passes for every active, ready area whose monitoring window is open."""
+def poll_new_passes(force: bool = False) -> list[int]:
+    """Queue new passes for every active, ready area whose monitoring window is open and whose
+    last check is due: every NRT_POLL_MINUTES, or every NRT_ALERT_POLL_MINUTES while the area's
+    flood outlook (forecast rain / river) is at warning or above. ``force`` checks all areas."""
     today = dt.date.today()
     lookback = today - dt.timedelta(days=settings.nrt_lookback_days)
     with db() as c:
@@ -213,8 +217,10 @@ def poll_new_passes() -> list[int]:
             """SELECT slug, monitor_start, monitor_end FROM aois
                WHERE active AND setup_status = 'ready' AND backfilled_at IS NOT NULL
                  AND (monitor_start IS NULL OR monitor_start <= %s)
-                 AND (monitor_end IS NULL OR monitor_end >= %s)""",
-            (today, lookback),
+                 AND (monitor_end IS NULL OR monitor_end >= %s)
+                 AND (%s OR last_polled_at IS NULL OR last_polled_at < now() - make_interval(mins =>
+                      CASE WHEN outlook_level IN ('warning', 'severe') THEN %s ELSE %s END))""",
+            (today, lookback, force, settings.nrt_alert_poll_minutes, settings.nrt_poll_minutes),
         ).fetchall()
     queued = []
     for slug, start, end in rows:
@@ -231,7 +237,7 @@ def discover() -> list[int]:
     """Setups, back-fill and new passes: everything that queues work."""
     while setup_pending():
         pass
-    return backfill_pending() + poll_new_passes()
+    return backfill_pending() + poll_new_passes(force=True)
 
 
 # ----------------------------------------------------------------------------- execution
@@ -284,7 +290,7 @@ def recover_orphans() -> int:
                WHERE status = 'running' AND worker_id IS NOT NULL
                  AND worker_id NOT IN (SELECT id FROM worker_status
                                        WHERE heartbeat > now() - interval '90 seconds')""").rowcount
-        c.execute("DELETE FROM worker_status WHERE heartbeat < now() - interval '1 day'")
+        c.execute("DELETE FROM worker_status WHERE heartbeat < now() - interval '1 hour'")
     if n:
         print(f"requeued {n} interrupted run(s)", flush=True)
     return n
@@ -295,7 +301,8 @@ def forever() -> None:
     # block the stop signals in every thread (inherited by threads started later) and handle them in one
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})
     threading.Thread(target=_shutdown_on_signal, daemon=True).start()
-    print(f"worker {WORKER_ID} started; polling every {settings.nrt_poll_minutes} min", flush=True)
+    print(f"worker {WORKER_ID} started; polling every {settings.nrt_poll_minutes} min "
+          f"({settings.nrt_alert_poll_minutes} min for areas with a flood-outlook warning)", flush=True)
     recover_orphans()
     set_state("idle")
     threading.Thread(target=_heartbeat_loop, daemon=True).start()
@@ -307,9 +314,10 @@ def forever() -> None:
                 while setup_pending():
                     pass
                 backfill_pending()
-                if time.time() - last_poll > settings.nrt_poll_minutes * 60:
+                if time.time() - last_poll > 60:  # each area has its own due time (see poll_new_passes)
                     poll_new_passes()
                     last_poll = time.time()
+                match_reports()  # ground reports vs flood maps (new reports, new or re-run maps)
             except Exception as exc:  # noqa: BLE001
                 print(f"[discover] failed: {exc}", flush=True)
             rid = claim_next()

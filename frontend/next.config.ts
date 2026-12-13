@@ -6,6 +6,8 @@ const API_URL = process.env.API_URL ?? "http://localhost:8000";
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  // ground reports upload photos and short videos through the /api proxy (backend caps each file)
+  experimental: { proxyClientMaxBodySize: "100mb" },
   turbopack: {
     rules: {
       "*.css": {

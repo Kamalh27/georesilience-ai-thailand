@@ -5,9 +5,11 @@ import {
   Activity,
   BookOpen,
   CircleAlert,
+  CloudRain,
   FlaskConical,
   Loader2,
   Megaphone,
+  MessageSquareWarning,
   Radar,
   RadioTower,
   ShieldAlert,
@@ -25,26 +27,44 @@ import { WorkerStatusPill } from "@/components/monitor/worker-status";
 import { EvidencePanel } from "@/components/dashboard/evidence-panel";
 import { ImpactPanel } from "@/components/dashboard/impact-panel";
 import { LayerControl } from "@/components/dashboard/layer-control";
+import {
+  OutlookPanel,
+  OutlookStrip,
+} from "@/components/dashboard/outlook-panel";
 import { RiskPanel } from "@/components/dashboard/risk-panel";
-import type { Basemap, FocusTarget, LayerKey } from "@/components/map/flood-map";
+import type {
+  Basemap,
+  FocusTarget,
+  LayerKey,
+} from "@/components/map/flood-map";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { DistrictImpact, Run } from "@/lib/api";
 import { api, layerUrl } from "@/lib/api";
+import { crowdApi } from "@/lib/crowd";
 import { hoursAgo, ictDate } from "@/lib/format";
 
-const FloodMap = dynamic(() => import("@/components/map/flood-map").then((m) => m.FloodMap), {
-  ssr: false,
-  loading: () => (
-    <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-      <Loader2 className="mr-2 size-4 animate-spin" /> Loading map…
-    </div>
-  ),
-});
+const FloodMap = dynamic(
+  () => import("@/components/map/flood-map").then((m) => m.FloodMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+        <Loader2 className="mr-2 size-4 animate-spin" /> Loading map…
+      </div>
+    ),
+  },
+);
 
 const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   sar_post: false,
@@ -56,6 +76,7 @@ const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   facilities: true,
   risk_cells: false,
   risk_districts: false,
+  ground: true,
 };
 
 function runLabel(r: Run) {
@@ -85,7 +106,11 @@ function bboxOf(geom: Geometry): [number, number, number, number] {
   return [x0, y0, x1, y1];
 }
 
-export function Dashboard({ initialAoi = null }: { initialAoi?: string | null }) {
+export function Dashboard({
+  initialAoi = null,
+}: {
+  initialAoi?: string | null;
+}) {
   const qc = useQueryClient();
   const [pickedAoi, setAoiSlug] = useState<string | null>(initialAoi);
   const [pickedRun, setRunId] = useState<number | null>(null);
@@ -95,7 +120,11 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
   const [tab, setTab] = useState("impact");
 
   // Monitoring areas update in the background (worker), so poll gently.
-  const aois = useQuery({ queryKey: ["aois"], queryFn: api.aois, refetchInterval: 30_000 });
+  const aois = useQuery({
+    queryKey: ["aois"],
+    queryFn: api.aois,
+    refetchInterval: 30_000,
+  });
   // Default selection (derived, not stored): first AOI with results, then its newest successful run.
   const aoiSlug =
     (aois.data?.some((a) => a.slug === pickedAoi) ? pickedAoi : null) ??
@@ -106,30 +135,42 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
     queryFn: () => api.runs(aoiSlug ?? undefined),
     enabled: !!aoiSlug,
     // fast while a run is in progress; otherwise still pick up runs the worker queues automatically
-    refetchInterval: (q) => (q.state.data?.some((r) => r.status === "queued" || r.status === "running") ? 4000 : 30_000),
+    refetchInterval: (q) =>
+      q.state.data?.some((r) => r.status === "queued" || r.status === "running")
+        ? 4000
+        : 30_000,
   });
 
   const runId =
     pickedRun && runs.data?.some((r) => r.id === pickedRun)
       ? pickedRun
-      : (runs.data?.find((r) => r.status === "succeeded")?.id ?? runs.data?.[0]?.id ?? null);
+      : (runs.data?.find((r) => r.status === "succeeded")?.id ??
+        runs.data?.[0]?.id ??
+        null);
 
   const aoi = aois.data?.find((a) => a.slug === aoiSlug);
   const run = runs.data?.find((r) => r.id === runId);
   const running = runs.data?.find((r) => r.status === "running");
   const active = running ?? runs.data?.find((r) => r.status === "queued");
-  const waiting = (runs.data ?? []).filter((r) => r.status === "queued").length - (running ? 0 : 1);
+  const waiting =
+    (runs.data ?? []).filter((r) => r.status === "queued").length -
+    (running ? 0 : 1);
   const alerts = useQuery({
     queryKey: ["alerts", runId],
     queryFn: () => api.alerts(runId!),
     enabled: !!runId && run?.status === "succeeded",
     refetchInterval: 30_000, // drafts are written automatically after each run
   });
-  const draftDistricts = new Set((alerts.data ?? []).filter((a) => a.status === "draft").map((a) => a.admin_id)).size;
+  const draftDistricts = new Set(
+    (alerts.data ?? [])
+      .filter((a) => a.status === "draft")
+      .map((a) => a.admin_id),
+  ).size;
 
   useEffect(() => {
     // Refresh dependent data once a running job finishes.
-    if (run?.status === "succeeded") qc.invalidateQueries({ queryKey: ["impact", run.id] });
+    if (run?.status === "succeeded")
+      qc.invalidateQueries({ queryKey: ["impact", run.id] });
   }, [run?.status, run?.id, qc]);
 
   const impact = useQuery({
@@ -139,31 +180,73 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
   });
   const districtsGeo = useQuery({
     queryKey: ["districts-geo", runId],
-    queryFn: async () => (await fetch(layerUrl.riskDistricts(runId!))).json() as Promise<FeatureCollection>,
+    queryFn: async () =>
+      (
+        await fetch(layerUrl.riskDistricts(runId!))
+      ).json() as Promise<FeatureCollection>,
     enabled: !!runId && run?.status === "succeeded",
   });
-  const scenes = useQuery({ queryKey: ["scenes", aoiSlug], queryFn: () => api.scenes(aoiSlug!), enabled: !!aoiSlug });
+  const groundReports = useQuery({
+    queryKey: ["reports", "map", aoiSlug, runId],
+    queryFn: () =>
+      crowdApi.reports({
+        aoi: aoiSlug!,
+        prefer_run: runId ?? undefined,
+        days: 60,
+      }),
+    enabled: !!aoiSlug,
+    refetchInterval: 60_000,
+  });
+  const pendingReports = (groundReports.data ?? []).filter(
+    (r) => r.status === "pending",
+  ).length;
+  const scenes = useQuery({
+    queryKey: ["scenes", aoiSlug],
+    queryFn: () => api.scenes(aoiSlug!),
+    enabled: !!aoiSlug,
+  });
 
   const queue = useMutation({
-    mutationFn: () => api.queueRun({ aoi: aoiSlug!, event_name: `Manual check ${new Date().toISOString().slice(0, 10)}` }),
+    mutationFn: () =>
+      api.queueRun({
+        aoi: aoiSlug!,
+        event_name: `Manual check ${new Date().toISOString().slice(0, 10)}`,
+      }),
     onSuccess: (r) => {
-      toast.success(`Run #${r.id} queued. The worker will map the newest Sentinel-1 pass.`);
+      toast.success(
+        `Run #${r.id} queued. The worker will map the newest Sentinel-1 pass.`,
+      );
       qc.invalidateQueries({ queryKey: ["runs", aoiSlug] });
     },
     onError: (e) => toast.error(String(e)),
   });
 
   const focusDistrict = (d: DistrictImpact) => {
-    const f = districtsGeo.data?.features.find((x) => Number(x.id) === d.admin_id);
-    if (f) setFocus({ bbox: bboxOf(f.geometry), key: `${d.admin_id}-${Date.now()}` });
+    const f = districtsGeo.data?.features.find(
+      (x) => Number(x.id) === d.admin_id,
+    );
+    if (f)
+      setFocus({
+        bbox: bboxOf(f.geometry),
+        key: `${d.admin_id}-${Date.now()}`,
+      });
   };
 
   const latestScene = scenes.data?.[0];
   // Passes newer than the newest mapped one = waiting to be processed by the NRT worker.
   const unprocessed = useMemo(() => {
-    const lastMapped = Math.max(0, ...(runs.data ?? []).filter((r) => r.acquired_at).map((r) => +new Date(r.acquired_at!)));
-    const newer = (scenes.data ?? []).filter((s) => +new Date(s.acquired_at) > lastMapped);
-    return new Set(newer.map((s) => s.acquired_at.slice(0, 10) + s.relative_orbit)).size;
+    const lastMapped = Math.max(
+      0,
+      ...(runs.data ?? [])
+        .filter((r) => r.acquired_at)
+        .map((r) => +new Date(r.acquired_at!)),
+    );
+    const newer = (scenes.data ?? []).filter(
+      (s) => +new Date(s.acquired_at) > lastMapped,
+    );
+    return new Set(
+      newer.map((s) => s.acquired_at.slice(0, 10) + s.relative_orbit),
+    ).size;
   }, [scenes.data, runs.data]);
 
   return (
@@ -176,9 +259,14 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
           </div>
           <div className="leading-tight">
             <div className="text-sm font-semibold">
-              GeoResilience-AI <span className="font-normal text-muted-foreground">Thailand</span>
+              GeoResilience-AI{" "}
+              <span className="font-normal text-muted-foreground">
+                Thailand
+              </span>
             </div>
-            <div className="text-[11px] text-muted-foreground">Near-real-time SAR flood impact &amp; risk</div>
+            <div className="text-[11px] text-muted-foreground">
+              Near-real-time SAR flood impact &amp; risk
+            </div>
           </div>
         </div>
 
@@ -189,7 +277,9 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
               setAoiSlug(v as string);
               setRunId(null);
             }}
-            items={Object.fromEntries((aois.data ?? []).map((a) => [a.slug, a.name]))}
+            items={Object.fromEntries(
+              (aois.data ?? []).map((a) => [a.slug, a.name]),
+            )}
           >
             <SelectTrigger className="h-8 min-w-56 text-xs">
               <SelectValue placeholder="Area of interest" />
@@ -198,7 +288,11 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
               {aois.data?.map((a) => (
                 <SelectItem key={a.slug} value={a.slug} className="text-xs">
                   <span>{a.name}</span>
-                  {a.name_th && <span className="font-thai text-muted-foreground">{a.name_th}</span>}
+                  {a.name_th && (
+                    <span className="font-thai text-muted-foreground">
+                      {a.name_th}
+                    </span>
+                  )}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -206,7 +300,9 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
           <Select
             value={runId}
             onValueChange={(v) => setRunId(v as number)}
-            items={Object.fromEntries((runs.data ?? []).map((r) => [r.id, runLabel(r)]))}
+            items={Object.fromEntries(
+              (runs.data ?? []).map((r) => [r.id, runLabel(r)]),
+            )}
           >
             <SelectTrigger className="h-8 min-w-64 text-xs">
               <Satellite className="size-3.5 text-muted-foreground" />
@@ -216,7 +312,11 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
               {runs.data?.map((r) => (
                 <SelectItem key={r.id} value={r.id} className="text-xs">
                   {runLabel(r)}
-                  {r.event_name && <span className="text-muted-foreground">{r.event_name}</span>}
+                  {r.event_name && (
+                    <span className="text-muted-foreground">
+                      {r.event_name}
+                    </span>
+                  )}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -227,24 +327,63 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
           {latestScene && (
             <div className="hidden items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] text-muted-foreground lg:flex">
               <Radar className="size-3.5 text-primary" />
-              Latest pass {latestScene.platform?.replace(/sentinel-/i, "S")} {ictDate(latestScene.acquired_at)} ·{" "}
+              Latest pass {latestScene.platform?.replace(
+                /sentinel-/i,
+                "S",
+              )}{" "}
+              {ictDate(latestScene.acquired_at)} ·{" "}
               {hoursAgo(latestScene.acquired_at)}
               {unprocessed > 0 && (
-                <Badge variant="secondary" className="ml-1 h-4 px-1 text-[10px]">
+                <Badge
+                  variant="secondary"
+                  className="ml-1 h-4 px-1 text-[10px]"
+                >
                   {unprocessed} new
                 </Badge>
               )}
             </div>
           )}
-          <Button size="sm" onClick={() => queue.mutate()} disabled={!aoiSlug || queue.isPending || !!active}>
+          <Button
+            size="sm"
+            onClick={() => queue.mutate()}
+            disabled={!aoiSlug || queue.isPending || !!active}
+          >
             {active ? <Loader2 className="animate-spin" /> : <Activity />}
-            {!active ? "Map latest pass" : active.status === "queued" ? "Queued" : `Mapping… ${Math.round((active.progress ?? 0) * 100)}%`}
+            {!active
+              ? "Map latest pass"
+              : active.status === "queued"
+                ? "Queued"
+                : `Mapping… ${Math.round((active.progress ?? 0) * 100)}%`}
           </Button>
           <WorkerStatusPill />
-          <Button size="sm" variant="outline" nativeButton={false} render={<Link href="/monitor" />}>
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<Link href="/reports" />}
+            title="Ground reports from people and open photos"
+          >
+            <MessageSquareWarning /> Reports
+            {pendingReports > 0 && (
+              <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+                {pendingReports}
+              </Badge>
+            )}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<Link href="/monitor" />}
+          >
             <RadioTower /> Monitor
           </Button>
-          <Button size="sm" variant="outline" nativeButton={false} render={<Link href="/methods" />}>
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<Link href="/methods" />}
+          >
             <BookOpen /> Methods
           </Button>
         </div>
@@ -255,10 +394,16 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
           <Loader2 className="size-3.5 animate-spin text-primary" />
           <span className="font-medium">Run #{active.id}</span>
           <span className="text-muted-foreground">
-            {active.status === "queued" ? "waiting for the worker" : (active.message ?? active.status)}
-            {waiting > 0 && ` · ${waiting} more pass${waiting === 1 ? "" : "es"} queued`}
+            {active.status === "queued"
+              ? "waiting for the worker"
+              : (active.message ?? active.status)}
+            {waiting > 0 &&
+              ` · ${waiting} more pass${waiting === 1 ? "" : "es"} queued`}
           </span>
-          <Progress value={(active.progress ?? 0) * 100} className="ml-auto w-48" />
+          <Progress
+            value={(active.progress ?? 0) * 100}
+            className="ml-auto w-48"
+          />
         </div>
       )}
 
@@ -271,10 +416,12 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
               <span>
                 {
                   {
-                    pending: "New monitoring area: waiting for the worker to load exposure data.",
+                    pending:
+                      "New monitoring area: waiting for the worker to load exposure data.",
                     loading: `Setting up this area: ${aoi.setup_message ?? ""}`,
                     failed: `Setup failed: ${aoi.setup_message ?? ""}`,
-                    paused: "Monitoring is paused for this area. Results below are from earlier passes.",
+                    paused:
+                      "Monitoring is paused for this area. Results below are from earlier passes.",
                     ended: `Monitoring window ended on ${ictDate(aoi.monitor_end, false)}.`,
                     scheduled: `Monitoring starts on ${ictDate(aoi.monitor_start, false)}.`,
                     backfilling: `Back-filling past passes: ${aoi.backfill_total - aoi.backfill_open} of ${aoi.backfill_total} mapped. New maps appear here as they finish.`,
@@ -286,10 +433,12 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
               </span>
             </div>
           )}
+          {aoi && <OutlookStrip aoi={aoi} onOpen={() => setTab("outlook")} />}
           {run?.is_demo && (
             <div className="flex gap-2 border-b bg-amber-50 px-4 py-2 text-[11px] text-amber-900">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-              Demonstration data, not an observed flood. Do not use for operations.
+              Demonstration data, not an observed flood. Do not use for
+              operations.
             </div>
           )}
           {run && run.status === "failed" && (
@@ -299,13 +448,23 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
             </div>
           )}
           {run?.status === "succeeded" ? (
-            <Tabs value={tab} onValueChange={(v) => setTab(v as string)} className="min-h-0 flex-1 gap-0">
+            <Tabs
+              value={tab}
+              onValueChange={(v) => setTab(v as string)}
+              className="min-h-0 flex-1 gap-0"
+            >
               <div className="border-b px-3 py-2">
                 <div className="mb-2">
-                  <div className="text-sm font-semibold">{run.event_name ?? "Flood map"}</div>
+                  <div className="text-sm font-semibold">
+                    {run.event_name ?? "Flood map"}
+                  </div>
                   <div className="text-[11px] text-muted-foreground">
-                    {run.metrics.processing?.post.platform} · {ictDate(run.acquired_at)} ICT ·{" "}
-                    {run.metrics.processing?.post.collection === "sentinel-1-grd" ? "GRD fast path" : "RTC"}
+                    {run.metrics.processing?.post.platform} ·{" "}
+                    {ictDate(run.acquired_at)} ICT ·{" "}
+                    {run.metrics.processing?.post.collection ===
+                    "sentinel-1-grd"
+                      ? "GRD fast path"
+                      : "RTC"}
                   </div>
                 </div>
                 <TabsList className="w-full">
@@ -318,10 +477,17 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
                   <TabsTrigger value="alerts" className="text-xs">
                     <Megaphone /> Alerts
                     {draftDistricts > 0 && (
-                      <Badge variant="secondary" className="h-4 px-1 text-[10px]" title="Districts with draft alerts awaiting review">
+                      <Badge
+                        variant="secondary"
+                        className="h-4 px-1 text-[10px]"
+                        title="Districts with draft alerts awaiting review"
+                      >
                         {draftDistricts}
                       </Badge>
                     )}
+                  </TabsTrigger>
+                  <TabsTrigger value="outlook" className="text-xs">
+                    <CloudRain /> Outlook
                   </TabsTrigger>
                   <TabsTrigger value="evidence" className="text-xs">
                     <FlaskConical /> Evidence
@@ -331,13 +497,23 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
               <ScrollArea className="min-h-0 flex-1">
                 <div className="p-3">
                   <TabsContent value="impact">
-                    <ImpactPanel run={run} impact={impact.data} onFocusDistrict={focusDistrict} />
+                    <ImpactPanel
+                      run={run}
+                      impact={impact.data}
+                      onFocusDistrict={focusDistrict}
+                    />
                   </TabsContent>
                   <TabsContent value="risk">
-                    <RiskPanel impact={impact.data} onFocusDistrict={focusDistrict} />
+                    <RiskPanel
+                      impact={impact.data}
+                      onFocusDistrict={focusDistrict}
+                    />
                   </TabsContent>
                   <TabsContent value="alerts">
                     <AlertsPanel run={run} />
+                  </TabsContent>
+                  <TabsContent value="outlook">
+                    {aoi && <OutlookPanel aoi={aoi} />}
                   </TabsContent>
                   <TabsContent value="evidence">
                     <EvidencePanel run={run} />
@@ -346,21 +522,35 @@ export function Dashboard({ initialAoi = null }: { initialAoi?: string | null })
               </ScrollArea>
             </Tabs>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
-              <Satellite className="size-6" />
-              {runs.isLoading || aois.isLoading
-                ? "Loading…"
-                : run
-                  ? `Run #${run.id} is ${run.status}.`
-                  : aoi && aoi.setup_status !== "ready"
-                    ? "This area is being set up. Its first flood maps appear here automatically."
-                    : "No flood map for this area yet. New Sentinel-1 passes are mapped automatically, or use “Map latest pass” now."}
-            </div>
+            <ScrollArea className="min-h-0 flex-1">
+              <div className="flex flex-col items-center gap-2 p-6 text-center text-sm text-muted-foreground">
+                <Satellite className="size-6" />
+                {runs.isLoading || aois.isLoading
+                  ? "Loading…"
+                  : run
+                    ? `Run #${run.id} is ${run.status}.`
+                    : aoi && aoi.setup_status !== "ready"
+                      ? "This area is being set up. Its first flood maps appear here automatically."
+                      : "No flood map for this area yet. New Sentinel-1 passes are mapped automatically, or use “Map latest pass” now."}
+              </div>
+              {aoi && aoi.setup_status === "ready" && (
+                <div className="border-t p-3">
+                  <OutlookPanel aoi={aoi} />
+                </div>
+              )}
+            </ScrollArea>
           )}
         </aside>
 
         <main className="relative min-w-0 flex-1">
-          <FloodMap aoi={aoi} run={run} layers={layers} basemap={basemap} focus={focus} />
+          <FloodMap
+            aoi={aoi}
+            run={run}
+            layers={layers}
+            basemap={basemap}
+            focus={focus}
+            reports={groundReports.data}
+          />
           <div className="absolute top-3 right-3 max-h-[calc(100%-24px)] overflow-auto">
             <LayerControl
               layers={layers}

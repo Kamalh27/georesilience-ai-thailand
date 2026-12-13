@@ -99,6 +99,111 @@ The worker reports a heartbeat, which the header shows as online or offline with
 Limits: within Thailand, 25–2,500 km², back-fill up to 365 days. The 10 m grid uses the area's own UTM
 zone (47N, or 48N east of 102°E).
 
+## Flood outlook (forecast rain and river)
+
+Satellite maps show a flood once it has happened. The outlook looks ahead: every 3 hours
+(`OUTLOOK_MINUTES`) the API compares the coming days with the worst flood already mapped in the same area.
+
+- **Rain**: the ECMWF IFS 0.25° forecast and its 51-member ensemble, averaged over a 0.1° grid of points
+  in the area. The wettest 1, 3 and 7 days in the next week are compared with the wettest 1, 3 and 7 days
+  the *same model* gave around the past flood. Comparing a model with itself cancels part of its bias.
+- **River**: GloFAS v4 discharge for the area's main river cell (the 0.05° cell with the highest mean flow
+  over the past year, used only if it averages at least 5 m³/s). The highest flow in the next 15 days is
+  compared with the peak at the past flood, or with the 5-year high if the area has no past flood.
+- **Reference flood**: the area's mapped run with the most people affected (at least 100 people or 2 km²,
+  demo runs excluded). Areas with no reference use only the TMD "very heavy rain" threshold (90.1 mm in a day)
+  and the river's 5-year high.
+
+| Level | Rain (share of past flood) | River (share of reference peak) | Other triggers |
+|---|---|---|---|
+| Watch | ≥ 50 % | ≥ 75 % | a day with ≥ 90.1 mm forecast |
+| Warning | ≥ 75 % | ≥ 90 % | ≥ 20 % of ensemble members reach the past amount |
+| Severe | ≥ 100 % | ≥ 100 % | ≥ 50 % of ensemble members reach the past amount |
+
+A raised level is kept for 24 hours so it does not flicker between forecast runs. At Watch or above, the
+API drafts a Thai and an English forecast alert. It states the forecast, the past flood it is compared with
+(people, buildings, districts), the next expected Sentinel-1 pass, and that it is a model forecast. As with
+the flood alerts, an officer must approve each draft. At Warning or Severe, the worker checks for new
+Sentinel-1 passes every 15 minutes (`NRT_ALERT_POLL_MINUTES`) instead of every hour.
+
+**Back-test** (`backend/scripts/backtest_outlook.py`): this replays forecasts as they were issued, using
+Open-Meteo's previous-runs archive. For the Hat Yai flood mapped on 24 Nov 2025, with each outlook issued
+the evening before, the result was:
+Watch on 19 Nov, held on 20 Nov, Warning from 21 Nov, and Severe on 25 Nov. That is 3–5 days of notice
+before the radar map. Two caveats apply:
+
+- The reference used here is that same flood, so this shows how much notice there was, not tested skill.
+- Most of the notice came from rain that had already fallen. The forecasts badly under-estimated the
+  extreme: the forecast for 20 Nov, made one day ahead, was 28 mm; the model's own estimate after the day
+  was 174 mm.
+
+River forecasts cannot be back-tested this way, because the archive does not keep past GloFAS forecasts.
+For large rivers such as the Chao Phraya (Oct 2024), local rain was unremarkable, and the river indicator
+is the one that matters.
+
+## Ground reports (crowdsourced validation)
+
+People in the area can report flooding, or the absence of it, at **http://localhost:3000/report**. The page
+is mobile first and in Thai and English, and needs no account. A report has:
+
+- a location: tap the map or use the phone's GPS;
+- a time;
+- a water level, shown as pictures (dry, ankle, knee, waist, chest, above head);
+- optional text;
+- up to 4 photos or videos of at most 60 seconds.
+
+Open, geotagged flood photos from **Wikimedia Commons** can be added per area from the moderation page,
+using only free licences (CC0, CC BY, CC BY-SA, public domain). The author, licence and a link are kept,
+and the files are linked to rather than copied. Commons is sparse: the Hat Yai and Ayutthaya areas had no
+flood photos from the monitoring windows, and Ayutthaya's only ones are from 2011.
+
+Social-media posts are not collected, because platform terms forbid scraping and the posts are personal
+data. GISTDA's daily flood extent is open data behind an API key and is the best next source of
+authoritative Thai validation.
+
+**Moderation** (**/reports**): an officer verifies or rejects each report before it counts. Automatic
+checks help with this:
+
+- the photo's own GPS position and time compared with the report;
+- exact and near-identical re-uploads, found with a SHA-256 hash and a perceptual hash;
+- the phone's GPS accuracy.
+
+None of these checks rejects a report on its own.
+
+**Comparison with the maps**: the worker compares every report with each successful pass within ±36 hours
+(`CROWD_MATCH_HOURS`). It reads the flood map within about 30 m of the report (3 × 3 pixels) and records
+one of these outcomes:
+
+| Outcome | Report | Map |
+|---|---|---|
+| map agrees | flooded | flood |
+| urban signal | flooded | possible urban flooding |
+| map missed it | flooded | dry |
+| map says flooded | dry | flood |
+| agrees dry | dry | dry |
+| not covered | any | outside the radar image |
+
+The Evidence tab shows the result per pass, and the map's *Ground reports* layer colours each report by
+it. Reports cluster where people are, so this is a check of the map, not an unbiased accuracy figure.
+
+**Training labels**: `ml/scripts/export_crowd_labels.py` writes verified reports whose reporter opted in
+(or whose open licence allows it) as point labels: 1 for water, 0 for dry. Each label has its run and its
+pixel row and column on that run's 10 m grid, so SAR and embeddings can be re-extracted for sparse-label
+fine-tuning of the head. That needs a few hundred labels across several events; until then the labels are
+for validation.
+
+**Privacy (PDPA)**:
+
+- Reporters are anonymous: no name, phone or account.
+- The client address is used only for an in-memory rate limit of 10 reports per hour.
+- Every file is re-encoded or re-muxed so that no EXIF, GPS or device metadata survives.
+- Text and files stay visible to moderators only until a report is verified.
+- Training use is a separate opt-in that is never pre-ticked.
+- A moderator can delete a report and its files on request.
+
+Files are stored in `data/crowd/`, which is not in git. Set `MODERATION_KEY` to require a key for
+moderation. This is a stop-gap: a public deployment needs real accounts for officers.
+
 ## Population data without PostGIS raster
 
 WorldPop is stored as vector pixels (`worldpop_px`: one 100 m square and its population per row),
@@ -139,9 +244,20 @@ docs/      updated project plan + pitch evidence
 | GET | `/api/tiles/buildings/{z}/{x}/{y}.pbf?run=` | Building footprints as MVT with an `affected` flag |
 | POST | `/api/runs/{id}/alerts/generate` | Thai/English draft alerts |
 | PATCH | `/api/alerts/{id}` | Approve / reject (human-in-the-loop) |
+| GET | `/api/aois/{slug}/outlook` | Latest flood outlook (rain + river vs past flood) and forecast alerts |
+| POST | `/api/aois/{slug}/outlook/refresh` | Recompute the outlook now |
+| PATCH | `/api/forecast-alerts/{id}` | Approve / reject a forecast alert |
+| POST | `/api/reports` | Submit a ground report (multipart: location, time, water level, files) |
+| GET | `/api/reports?aoi=&status=&prefer_run=` | Ground reports with their comparison to a pass |
+| PATCH / DELETE | `/api/reports/{id}` | Verify / reject / delete (moderation) |
+| POST | `/api/aois/{slug}/reports/import-commons` | Add open flood photos from Wikimedia Commons |
+| GET | `/api/runs/{id}/ground-truth` | How a pass's map agrees with verified reports |
 
 ## Data licences
 
 Sentinel-1 (Copernicus, free and open) · OlmoEarth (OlmoEarth Artifact License; check it before commercial use) ·
 Sen1Floods11 (CC-BY-4.0) · Copernicus DEM GLO-30 · JRC Global Surface Water · Overture Maps (ODbL / CDLA-Permissive-2.0 by theme) ·
-WorldPop (CC-BY-4.0) · geoBoundaries (CC-BY-4.0).
+WorldPop (CC-BY-4.0) · geoBoundaries (CC-BY-4.0) · Weather and river forecasts via [Open-Meteo](https://open-meteo.com)
+(CC-BY-4.0; free API for non-commercial use): ECMWF IFS open data (CC-BY-4.0) and GloFAS v4 (Copernicus Emergency
+Management Service) · Ground reports: submitted under CC-BY-4.0 by reporters; Wikimedia Commons photos under each
+file's own free licence, with attribution.

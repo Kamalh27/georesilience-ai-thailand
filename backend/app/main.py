@@ -17,8 +17,9 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .db import fetch_one, pool
-from .routers import alerts, layers, monitor, runs
+from .routers import alerts, layers, monitor, outlook, reports, runs
 from .services import autoalerts
+from .services import outlook as outlook_service
 
 logging.basicConfig(level=logging.INFO)
 
@@ -26,9 +27,13 @@ logging.basicConfig(level=logging.INFO)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await pool.open()
-    task = asyncio.create_task(autoalerts.loop())  # drafts alerts for finished monitoring runs
+    tasks = [
+        asyncio.create_task(autoalerts.loop()),       # drafts alerts for finished monitoring runs
+        asyncio.create_task(outlook_service.loop()),  # forecast rain / river outlook per area
+    ]
     yield
-    task.cancel()
+    for t in tasks:
+        t.cancel()
     await pool.close()
 
 
@@ -42,10 +47,11 @@ app = FastAPI(
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 
-for r in (runs.router, monitor.router, layers.router, alerts.router):
+for r in (runs.router, monitor.router, outlook.router, reports.router, layers.router, alerts.router):
     app.include_router(r, prefix="/api")
 
 settings.products_dir.mkdir(parents=True, exist_ok=True)
+settings.crowd_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/products", StaticFiles(directory=settings.products_dir), name="products")
 
 

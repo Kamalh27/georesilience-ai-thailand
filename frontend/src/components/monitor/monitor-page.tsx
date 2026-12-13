@@ -24,7 +24,11 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { STATE_COLOR } from "@/components/monitor/area-map";
-import { WorkerStatusPill, useWorkerStatus } from "@/components/monitor/worker-status";
+import {
+  WorkerStatusPill,
+  useWorkerStatus,
+} from "@/components/monitor/worker-status";
+import { OutlookBadge } from "@/components/dashboard/outlook-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,10 +48,17 @@ import { Switch } from "@/components/ui/switch";
 import { api, type Aoi, type BBox, type MonitorState } from "@/lib/api";
 import { hoursAgo, ictDate, nf } from "@/lib/format";
 
-const AreaMap = dynamic(() => import("@/components/monitor/area-map").then((m) => m.AreaMap), {
-  ssr: false,
-  loading: () => <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Loading map…</div>,
-});
+const AreaMap = dynamic(
+  () => import("@/components/monitor/area-map").then((m) => m.AreaMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+        Loading map…
+      </div>
+    ),
+  },
+);
 
 const STATE_LABEL: Record<MonitorState, string> = {
   pending: "Waiting for worker",
@@ -66,7 +77,10 @@ const daysAgo = (n: number) => iso(new Date(Date.now() - n * 864e5));
 function StateBadge({ state }: { state: MonitorState }) {
   return (
     <Badge variant="outline" className="gap-1.5 text-[11px]">
-      <span className="size-2 rounded-full" style={{ background: STATE_COLOR[state] }} />
+      <span
+        className="size-2 rounded-full"
+        style={{ background: STATE_COLOR[state] }}
+      />
       {STATE_LABEL[state]}
     </Badge>
   );
@@ -77,12 +91,21 @@ function windowLabel(a: Pick<Aoi, "monitor_start" | "monitor_end">) {
 }
 
 // ------------------------------------------------------------------------------------------ area card
-function AreaCard({ a, selected, onSelect }: { a: Aoi; selected: boolean; onSelect: () => void }) {
+function AreaCard({
+  a,
+  selected,
+  onSelect,
+}: {
+  a: Aoi;
+  selected: boolean;
+  onSelect: () => void;
+}) {
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: ["aois"] });
   const update = useMutation({
-    mutationFn: (body: Parameters<typeof api.updateArea>[1]) => api.updateArea(a.slug, body),
+    mutationFn: (body: Parameters<typeof api.updateArea>[1]) =>
+      api.updateArea(a.slug, body),
     onSuccess: refresh,
     onError: (e) => toast.error(e.message),
   });
@@ -107,9 +130,16 @@ function AreaCard({ a, selected, onSelect }: { a: Aoi; selected: boolean; onSele
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{a.name}</div>
-          {a.name_th && <div className="truncate font-thai text-muted-foreground">{a.name_th}</div>}
+          {a.name_th && (
+            <div className="truncate font-thai text-muted-foreground">
+              {a.name_th}
+            </div>
+          )}
         </div>
-        <StateBadge state={a.monitor_state} />
+        <div className="flex flex-col items-end gap-1">
+          <StateBadge state={a.monitor_state} />
+          <OutlookBadge level={a.outlook_level} />
+        </div>
       </div>
 
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
@@ -126,9 +156,19 @@ function AreaCard({ a, selected, onSelect }: { a: Aoi; selected: boolean; onSele
 
       {setup && (
         <div className="mt-2 space-y-1">
-          {a.setup_status !== "failed" && <Progress value={Math.round(a.setup_progress * 100)} />}
-          <div className={a.setup_status === "failed" ? "text-destructive" : "text-muted-foreground"}>
-            {a.setup_status === "pending" ? "Waiting for the worker to load population, buildings, roads and facilities" : a.setup_message}
+          {a.setup_status !== "failed" && (
+            <Progress value={Math.round(a.setup_progress * 100)} />
+          )}
+          <div
+            className={
+              a.setup_status === "failed"
+                ? "text-destructive"
+                : "text-muted-foreground"
+            }
+          >
+            {a.setup_status === "pending"
+              ? "Waiting for the worker to load population, buildings, roads and facilities"
+              : a.setup_message}
           </div>
         </div>
       )}
@@ -136,7 +176,8 @@ function AreaCard({ a, selected, onSelect }: { a: Aoi; selected: boolean; onSele
         <div className="mt-2 space-y-1">
           <Progress value={Math.round((done / a.backfill_total) * 100)} />
           <div className="text-muted-foreground">
-            Back-fill: {done} of {a.backfill_total} past passes mapped{a.running ? " · mapping now" : ""}
+            Back-fill: {done} of {a.backfill_total} past passes mapped
+            {a.running ? " · mapping now" : ""}
           </div>
         </div>
       )}
@@ -150,7 +191,11 @@ function AreaCard({ a, selected, onSelect }: { a: Aoi; selected: boolean; onSele
             ["Drafts", a.draft_alerts],
           ].map(([k, v]) => (
             <div key={k} className="rounded-md bg-muted/60 py-1">
-              <div className={`text-sm font-semibold ${k === "Failed" && Number(v) > 0 ? "text-destructive" : ""}`}>{v}</div>
+              <div
+                className={`text-sm font-semibold ${k === "Failed" && Number(v) > 0 ? "text-destructive" : ""}`}
+              >
+                {v}
+              </div>
               <div className="text-[10px] text-muted-foreground">{k}</div>
             </div>
           ))}
@@ -164,18 +209,35 @@ function AreaCard({ a, selected, onSelect }: { a: Aoi; selected: boolean; onSele
         </div>
       )}
 
-      <div className="mt-2 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="mt-2 flex flex-wrap gap-1.5"
+        onClick={(e) => e.stopPropagation()}
+      >
         {a.last_run_id && (
-          <Button size="xs" nativeButton={false} render={<Link href={`/?aoi=${a.slug}`} />}>
+          <Button
+            size="xs"
+            nativeButton={false}
+            render={<Link href={`/?aoi=${a.slug}`} />}
+          >
             Open impact &amp; risk <ArrowRight />
           </Button>
         )}
         {a.setup_status === "failed" ? (
-          <Button size="xs" variant="outline" onClick={() => update.mutate({ retry_setup: true })} disabled={update.isPending}>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => update.mutate({ retry_setup: true })}
+            disabled={update.isPending}
+          >
             <RotateCw /> Retry setup
           </Button>
         ) : (
-          <Button size="xs" variant="outline" onClick={() => update.mutate({ active: !a.active })} disabled={update.isPending}>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => update.mutate({ active: !a.active })}
+            disabled={update.isPending}
+          >
             {a.active ? <Pause /> : <Play />} {a.active ? "Pause" : "Resume"}
           </Button>
         )}
@@ -185,10 +247,16 @@ function AreaCard({ a, selected, onSelect }: { a: Aoi; selected: boolean; onSele
           onClick={() => update.mutate({ auto_alerts: !a.auto_alerts })}
           disabled={update.isPending}
         >
-          <BellRing /> {a.auto_alerts ? "Turn off auto alerts" : "Turn on auto alerts"}
+          <BellRing />{" "}
+          {a.auto_alerts ? "Turn off auto alerts" : "Turn on auto alerts"}
         </Button>
         {a.user_defined && (
-          <Button size="xs" variant="ghost" className="text-destructive" onClick={() => setConfirm(true)}>
+          <Button
+            size="xs"
+            variant="ghost"
+            className="text-destructive"
+            onClick={() => setConfirm(true)}
+          >
             <Trash2 /> Delete
           </Button>
         )}
@@ -199,15 +267,23 @@ function AreaCard({ a, selected, onSelect }: { a: Aoi; selected: boolean; onSele
           <DialogHeader>
             <DialogTitle>Delete {a.name}?</DialogTitle>
             <DialogDescription>
-              This permanently deletes the area and its {a.succeeded} flood maps, impact and risk results and{" "}
-              {a.draft_alerts} draft alerts. It cannot be undone. To stop monitoring but keep the results, pause it
-              instead.
+              This permanently deletes the area and its {a.succeeded} flood
+              maps, impact and risk results and {a.draft_alerts} draft alerts.
+              It cannot be undone. To stop monitoring but keep the results,
+              pause it instead.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
-            <Button variant="destructive" onClick={() => remove.mutate()} disabled={remove.isPending}>
-              {remove.isPending && <Loader2 className="animate-spin" />} Delete permanently
+            <DialogClose render={<Button variant="outline" />}>
+              Cancel
+            </DialogClose>
+            <Button
+              variant="destructive"
+              onClick={() => remove.mutate()}
+              disabled={remove.isPending}
+            >
+              {remove.isPending && <Loader2 className="animate-spin" />} Delete
+              permanently
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -256,7 +332,11 @@ function NewAreaForm({
   const window_ = useMemo(
     () =>
       draft.bbox && draft.start
-        ? { bbox: draft.bbox, monitor_start: draft.start, monitor_end: draft.openEnded ? null : draft.end || null }
+        ? {
+            bbox: draft.bbox,
+            monitor_start: draft.start,
+            monitor_end: draft.openEnded ? null : draft.end || null,
+          }
         : null,
     [draft.bbox, draft.start, draft.end, draft.openEnded],
   );
@@ -270,7 +350,12 @@ function NewAreaForm({
   });
   const create = useMutation({
     mutationFn: () =>
-      api.createArea({ ...window_!, name: draft.name.trim(), name_th: draft.name_th.trim() || null, auto_alerts: draft.autoAlerts }),
+      api.createArea({
+        ...window_!,
+        name: draft.name.trim(),
+        name_th: draft.name_th.trim() || null,
+        auto_alerts: draft.autoAlerts,
+      }),
     onSuccess: (r) => {
       toast.success(
         worker.data?.online
@@ -288,20 +373,31 @@ function NewAreaForm({
     setDraft({ ...draft, bbox: b });
   };
   const p = preview.data;
-  const canSubmit = !!window_ && draft.name.trim().length >= 3 && !!p && !create.isPending;
+  const canSubmit =
+    !!window_ && draft.name.trim().length >= 3 && !!p && !create.isPending;
 
   return (
     <div className="space-y-4 p-4 text-xs">
       <div className="flex items-center justify-between">
         <div className="text-sm font-semibold">New monitoring area</div>
-        <Button size="icon-sm" variant="ghost" onClick={onCancel} aria-label="Cancel">
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          onClick={onCancel}
+          aria-label="Cancel"
+        >
           <X />
         </Button>
       </div>
 
       <div className="space-y-1.5">
         <Label htmlFor="name">Name</Label>
-        <Input id="name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="e.g. Nakhon Si Thammarat city" />
+        <Input
+          id="name"
+          value={draft.name}
+          onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+          placeholder="e.g. Nakhon Si Thammarat city"
+        />
         <Input
           value={draft.name_th}
           onChange={(e) => setDraft({ ...draft, name_th: e.target.value })}
@@ -318,12 +414,19 @@ function NewAreaForm({
           className="w-full"
           onClick={() => setDrawing(!drawing)}
         >
-          <SquareDashed /> {drawing ? "Drag a rectangle on the map…" : draft.bbox ? "Redraw on the map" : "Draw on the map"}
+          <SquareDashed />{" "}
+          {drawing
+            ? "Drag a rectangle on the map…"
+            : draft.bbox
+              ? "Redraw on the map"
+              : "Draw on the map"}
         </Button>
         <div className="grid grid-cols-4 gap-1">
           {["West", "South", "East", "North"].map((k, i) => (
             <div key={k}>
-              <div className="mb-0.5 text-[10px] text-muted-foreground">{k}</div>
+              <div className="mb-0.5 text-[10px] text-muted-foreground">
+                {k}
+              </div>
               <Input
                 type="number"
                 step="0.01"
@@ -334,15 +437,25 @@ function NewAreaForm({
             </div>
           ))}
         </div>
-        <div className="text-[11px] text-muted-foreground">Within Thailand, 25–2,500 km². Degrees, WGS 84.</div>
+        <div className="text-[11px] text-muted-foreground">
+          Within Thailand, 25–2,500 km². Degrees, WGS 84.
+        </div>
       </div>
 
       <div className="space-y-1.5">
         <Label>Monitoring window</Label>
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <div className="mb-0.5 text-[10px] text-muted-foreground">Start (past passes are back-filled)</div>
-            <Input type="date" className="h-8 text-xs" value={draft.start} min={daysAgo(365)} onChange={(e) => setDraft({ ...draft, start: e.target.value })} />
+            <div className="mb-0.5 text-[10px] text-muted-foreground">
+              Start (past passes are back-filled)
+            </div>
+            <Input
+              type="date"
+              className="h-8 text-xs"
+              value={draft.start}
+              min={daysAgo(365)}
+              onChange={(e) => setDraft({ ...draft, start: e.target.value })}
+            />
           </div>
           <div>
             <div className="mb-0.5 text-[10px] text-muted-foreground">End</div>
@@ -357,12 +470,21 @@ function NewAreaForm({
           </div>
         </div>
         <label className="flex items-center gap-2">
-          <Switch size="sm" checked={draft.openEnded} onCheckedChange={(v) => setDraft({ ...draft, openEnded: v })} />
+          <Switch
+            size="sm"
+            checked={draft.openEnded}
+            onCheckedChange={(v) => setDraft({ ...draft, openEnded: v })}
+          />
           Keep monitoring (no end date)
         </label>
         <label className="flex items-center gap-2">
-          <Switch size="sm" checked={draft.autoAlerts} onCheckedChange={(v) => setDraft({ ...draft, autoAlerts: v })} />
-          Draft Thai/English alerts automatically (an officer still approves each one)
+          <Switch
+            size="sm"
+            checked={draft.autoAlerts}
+            onCheckedChange={(v) => setDraft({ ...draft, autoAlerts: v })}
+          />
+          Draft Thai/English alerts automatically (an officer still approves
+          each one)
         </label>
       </div>
 
@@ -371,39 +493,75 @@ function NewAreaForm({
         <div className="mb-2 flex items-center gap-1.5 font-medium">
           <Satellite className="size-3.5 text-primary" /> What will happen
         </div>
-        {!window_ && <div className="text-muted-foreground">Draw an area to see the Sentinel-1 passes in the window.</div>}
+        {!window_ && (
+          <div className="text-muted-foreground">
+            Draw an area to see the Sentinel-1 passes in the window.
+          </div>
+        )}
         {window_ && preview.isFetching && (
           <div className="flex items-center gap-2 text-muted-foreground">
-            <Loader2 className="size-3.5 animate-spin" /> Checking the Sentinel-1 catalogue…
+            <Loader2 className="size-3.5 animate-spin" /> Checking the
+            Sentinel-1 catalogue…
           </div>
         )}
         {preview.error && (
           <div className="flex items-start gap-1.5 text-destructive">
-            <CircleAlert className="mt-0.5 size-3.5 shrink-0" /> {preview.error.message}
+            <CircleAlert className="mt-0.5 size-3.5 shrink-0" />{" "}
+            {preview.error.message}
           </div>
         )}
         {p && !preview.isFetching && (
           <div className="space-y-2">
             <div>
-              {nf.format(p.area_km2)} km² in {p.provinces.join(", ").replaceAll(" Province", "") || "Thailand"}.
-              {p.overlaps.length > 0 && <span className="text-amber-700"> Overlaps {p.overlaps.join(", ")}.</span>}
+              {nf.format(p.area_km2)} km² in{" "}
+              {p.provinces.join(", ").replaceAll(" Province", "") || "Thailand"}
+              .
+              {p.overlaps.length > 0 && (
+                <span className="text-amber-700">
+                  {" "}
+                  Overlaps {p.overlaps.join(", ")}.
+                </span>
+              )}
             </div>
             <ol className="list-decimal space-y-1 pl-4">
-              <li>Load population, buildings, roads and health facilities for the area (a few minutes).</li>
+              <li>
+                Load population, buildings, roads and health facilities for the
+                area (a few minutes).
+              </li>
               <li>
                 {p.backfill_passes > 0 ? (
                   <>
-                    Map <b>{p.backfill_passes}</b> past pass{p.backfill_passes === 1 ? "" : "es"} since {ictDate(draft.start, false)}, about{" "}
-                    {p.minutes_per_run} min each (~{Math.max(1, Math.round(p.backfill_minutes / 60))} h in total), oldest first.
+                    Map <b>{p.backfill_passes}</b> past pass
+                    {p.backfill_passes === 1 ? "" : "es"} since{" "}
+                    {ictDate(draft.start, false)}, about {p.minutes_per_run} min
+                    each (~{Math.max(1, Math.round(p.backfill_minutes / 60))} h
+                    in total), oldest first.
                   </>
                 ) : (
                   <>No past passes in the window to back-fill.</>
                 )}
               </li>
-              {p.ongoing && <li>Then map each new pass automatically (about every 6 days per orbit) until {window_?.monitor_end ? ictDate(window_.monitor_end, false) : "you pause it"}.</li>}
-              <li>Compute impact and risk per district and {draft.autoAlerts ? "draft alerts for review" : "leave alerts to you"}.</li>
+              {p.ongoing && (
+                <li>
+                  Then map each new pass automatically (about every 6 days per
+                  orbit) until{" "}
+                  {window_?.monitor_end
+                    ? ictDate(window_.monitor_end, false)
+                    : "you pause it"}
+                  .
+                </li>
+              )}
+              <li>
+                Compute impact and risk per district and{" "}
+                {draft.autoAlerts
+                  ? "draft alerts for review"
+                  : "leave alerts to you"}
+                .
+              </li>
             </ol>
-            {p.stac_error && <div className="text-amber-700">{p.stac_error}</div>}
+            {p.stac_error && (
+              <div className="text-amber-700">{p.stac_error}</div>
+            )}
             {p.passes.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {p.passes.map((x) => (
@@ -421,13 +579,19 @@ function NewAreaForm({
         )}
       </div>
 
-      <Button className="w-full" disabled={!canSubmit} onClick={() => create.mutate()}>
-        {create.isPending ? <Loader2 className="animate-spin" /> : <Play />} Start monitoring
+      <Button
+        className="w-full"
+        disabled={!canSubmit}
+        onClick={() => create.mutate()}
+      >
+        {create.isPending ? <Loader2 className="animate-spin" /> : <Play />}{" "}
+        Start monitoring
       </Button>
       {worker.data && !worker.data.online && (
         <div className="flex items-start gap-1.5 text-amber-700">
-          <CircleAlert className="mt-0.5 size-3.5 shrink-0" /> The worker is offline: the area is saved and starts when you
-          run <code>just dev</code>.
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" /> The worker is
+          offline: the area is saved and starts when you run{" "}
+          <code>just dev</code>.
         </div>
       )}
     </div>
@@ -437,14 +601,21 @@ function NewAreaForm({
 // ------------------------------------------------------------------------------------------ page
 export function MonitorPage() {
   const qc = useQueryClient();
-  const aois = useQuery({ queryKey: ["aois"], queryFn: api.aois, refetchInterval: 5000 });
+  const aois = useQuery({
+    queryKey: ["aois"],
+    queryFn: api.aois,
+    refetchInterval: 5000,
+  });
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [draft, setDraft] = useState<Draft>(EMPTY);
 
   const areas = aois.data ?? [];
-  const counts = areas.reduce<Record<string, number>>((m, a) => ({ ...m, [a.monitor_state]: (m[a.monitor_state] ?? 0) + 1 }), {});
+  const counts = areas.reduce<Record<string, number>>(
+    (m, a) => ({ ...m, [a.monitor_state]: (m[a.monitor_state] ?? 0) + 1 }),
+    {},
+  );
 
   return (
     <div className="flex h-dvh flex-col">
@@ -455,14 +626,24 @@ export function MonitorPage() {
           </div>
           <div className="leading-tight">
             <div className="text-sm font-semibold">
-              GeoResilience-AI <span className="font-normal text-muted-foreground">Thailand</span>
+              GeoResilience-AI{" "}
+              <span className="font-normal text-muted-foreground">
+                Thailand
+              </span>
             </div>
-            <div className="text-[11px] text-muted-foreground">Monitoring areas</div>
+            <div className="text-[11px] text-muted-foreground">
+              Monitoring areas
+            </div>
           </div>
         </Link>
         <div className="ml-auto flex items-center gap-2">
           <WorkerStatusPill />
-          <Button size="sm" variant="outline" nativeButton={false} render={<Link href="/" />}>
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<Link href="/" />}
+          >
             <MapPinned /> Dashboard
           </Button>
         </div>
@@ -495,10 +676,15 @@ export function MonitorPage() {
               <div className="space-y-2 border-b p-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-sm font-semibold">Monitoring areas</div>
+                    <div className="text-sm font-semibold">
+                      Monitoring areas
+                    </div>
                     <div className="text-[11px] text-muted-foreground">
                       {areas.length} areas
-                      {Object.entries(counts).map(([k, v]) => ` · ${v} ${STATE_LABEL[k as MonitorState].toLowerCase()}`)}
+                      {Object.entries(counts).map(
+                        ([k, v]) =>
+                          ` · ${v} ${STATE_LABEL[k as MonitorState].toLowerCase()}`,
+                      )}
                     </div>
                   </div>
                   <Button
@@ -513,15 +699,26 @@ export function MonitorPage() {
                   </Button>
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  Draw an area and choose a time window. The system loads exposure data, maps every past Sentinel-1 pass in
-                  the window, then maps each new pass as it arrives, with impact, risk and draft alerts.
+                  Draw an area and choose a time window. The system loads
+                  exposure data, maps every past Sentinel-1 pass in the window,
+                  then maps each new pass as it arrives, with impact, risk and
+                  draft alerts.
                 </p>
               </div>
               <ScrollArea className="min-h-0 flex-1">
                 <div className="space-y-2 p-3">
-                  {aois.isLoading && <div className="p-2 text-xs text-muted-foreground">Loading…</div>}
+                  {aois.isLoading && (
+                    <div className="p-2 text-xs text-muted-foreground">
+                      Loading…
+                    </div>
+                  )}
                   {areas.map((a) => (
-                    <AreaCard key={a.slug} a={a} selected={a.slug === selected} onSelect={() => setSelected(a.slug)} />
+                    <AreaCard
+                      key={a.slug}
+                      a={a}
+                      selected={a.slug === selected}
+                      onSelect={() => setSelected(a.slug)}
+                    />
                   ))}
                 </div>
               </ScrollArea>
@@ -545,9 +742,22 @@ export function MonitorPage() {
             </div>
           )}
           <div className="absolute bottom-8 left-3 rounded-md border bg-background/90 p-2 text-[11px] shadow-sm">
-            {(["monitoring", "backfilling", "loading", "scheduled", "paused", "ended", "failed"] as MonitorState[]).map((s) => (
+            {(
+              [
+                "monitoring",
+                "backfilling",
+                "loading",
+                "scheduled",
+                "paused",
+                "ended",
+                "failed",
+              ] as MonitorState[]
+            ).map((s) => (
               <div key={s} className="flex items-center gap-1.5">
-                <span className="size-2.5 rounded-sm" style={{ background: STATE_COLOR[s] }} />
+                <span
+                  className="size-2.5 rounded-sm"
+                  style={{ background: STATE_COLOR[s] }}
+                />
                 {STATE_LABEL[s]}
               </div>
             ))}

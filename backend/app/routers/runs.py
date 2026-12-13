@@ -26,7 +26,7 @@ async def list_aois():
                   round((ST_Area(a.geom::geography) / 1e6)::numeric, 1)::float AS area_km2,
                   (SELECT max(acquired_at) FROM scenes s WHERE ST_Intersects(s.footprint, a.geom)) AS latest_scene,
                   a.monitor_start, a.monitor_end, a.auto_alerts, a.user_defined, a.setup_status, a.setup_message,
-                  a.setup_progress, a.backfilled_at, a.last_polled_at, a.created_at,
+                  a.setup_progress, a.backfilled_at, a.last_polled_at, a.created_at, a.outlook_level, a.outlook_at,
                   CASE WHEN a.setup_status <> 'ready' THEN a.setup_status
                        WHEN NOT a.active THEN 'paused'
                        WHEN a.monitor_end < CURRENT_DATE THEN 'ended'

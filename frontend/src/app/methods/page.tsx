@@ -39,6 +39,16 @@ const STEPS = [
     t: "Reviewed alerts",
     d: "Template-based Thai and English drafts per district, holding only database numbers. An officer approves each one before it is shared.",
   },
+  {
+    n: "8",
+    t: "Flood outlook",
+    d: "Every 3 hours the ECMWF rain forecast (51-member ensemble) and GloFAS river discharge are compared with the worst flood already mapped in the area, using the same model's rain at that time. Watch, Warning and Severe levels draft reviewed forecast alerts. At Warning or above, new radar passes are checked every 15 minutes.",
+  },
+  {
+    n: "9",
+    t: "Ground reports",
+    d: "People report flooding (or none) with a location, time, water level and optional photos or video; open flood photos from Wikimedia Commons can be added. An officer verifies each report. The worker then compares it with the map of every pass within ±36 h, within about 30 m. The result checks each map, and consented reports become point labels for future fine-tuning.",
+  },
 ];
 
 const DATA = [
@@ -50,6 +60,9 @@ const DATA = [
   ["Overture Maps 2026-11-18", "Overture Maps Foundation (incl. Google Open Buildings, OSM)", "Buildings, roads, health facilities, schools"],
   ["WorldPop 2025 constrained", "WorldPop, Univ. of Southampton, CC-BY-4.0", "100 m population counts"],
   ["geoBoundaries THA ADM1/ADM2", "geoBoundaries, CC-BY-4.0", "Province and district (amphoe) boundaries"],
+  ["ECMWF IFS 0.25° + ensemble (51)", "ECMWF open data, CC-BY-4.0, via Open-Meteo", "Rain forecast, 7 days; past-event rain"],
+  ["GloFAS v4", "Copernicus Emergency Management Service, via Open-Meteo", "River discharge forecast (15 days) and history"],
+  ["Ground reports", "Public (CC-BY-4.0) and Wikimedia Commons (free licences)", "Validation of each map; future training labels"],
 ];
 
 const LIMITS = [
@@ -59,6 +72,9 @@ const LIMITS = [
   "The vulnerability score is an access proxy (road cuts, distance to a dry health facility). Socio-economic vulnerability data (poverty, age, disability) is not yet included.",
   "Sentinel-1 revisits every ~6 days per orbit (S1C + S1D), so a flood peak between passes can be missed.",
   "Population is a modelled distribution (WorldPop), not a census of who is actually present during the flood.",
+  "The flood outlook is a forecast, not a flood map. Global weather models under-estimate extreme rain: before the Nov 2025 Hat Yai flood, the 1-day-ahead forecast for 20 Nov was 28 mm against 174 mm estimated afterwards. In the back-test, most of the 3–5 days of notice came from rain that had already fallen. A low percentage is not an all-clear.",
+  "Ground reports cluster near roads, towns and people with phones, so their agreement with the map is a check, not an unbiased accuracy measure. Open photo archives are sparse for recent events; most reports must come from people in the field.",
+  "Rain is compared with the area's own past flood, so an area with no mapped flood only gets the fixed very-heavy-rain and river 5-year-high checks. GloFAS is a global model at about 5 km. Small rivers and urban drainage are not resolved, and its absolute flows can differ from gauges, so only its ratio to its own past is used.",
 ];
 
 export default function MethodsPage() {
@@ -103,7 +119,8 @@ export default function MethodsPage() {
         </div>
         <div className="rounded-xl border p-4">
           <div className="mb-1 text-sm font-semibold">Privacy &amp; inclusion</div>
-          Only open, aggregate data: no personal data, phone tracking or individual addresses. Alerts are in Thai first, in plain
+          Open, aggregate data, with no phone tracking or individual addresses. Ground reports are anonymous, files are stripped of
+          location and device data, and nothing is public until an officer verifies it. Alerts are in Thai first, in plain
           language, and name older people, children, patients and people with disabilities as priorities.
         </div>
       </div>
