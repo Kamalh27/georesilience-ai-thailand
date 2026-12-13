@@ -99,9 +99,11 @@ def _goodbye() -> None:
 
 
 # ----------------------------------------------------------------------------- queueing
-def queue_passes(slug: str, bbox: list[float], start: dt.date, end: dt.date, trigger: str) -> list[int]:
+def queue_passes(slug: str, bbox: list[float], start: dt.date, end: dt.date, trigger: str,
+                 event: str | None = None, dry_run: bool = False) -> list:
     """Record every Sentinel-1 pass over the AOI in [start, end] and queue one run per pass
-    (date + relative orbit) that has none yet. RTC is preferred when both products exist."""
+    (date + relative orbit) that has none yet. RTC is preferred when both products exist.
+    ``event`` names the runs after a past flood event; ``dry_run`` only lists the passes."""
     groups = []
     for coll in ("sentinel-1-rtc", "sentinel-1-grd"):
         try:
@@ -109,6 +111,8 @@ def queue_passes(slug: str, bbox: list[float], start: dt.date, end: dt.date, tri
         except Exception as exc:  # noqa: BLE001
             print(f"[{trigger}] {slug} {coll}: {exc}", flush=True)
     groups.sort(key=lambda g: (g.acquired, g.collection != "sentinel-1-rtc"))
+    if dry_run:  # one entry per pass (date + relative orbit), as the runs would be queued
+        return list({(g.acquired.date(), g.relative_orbit): g for g in reversed(groups)}.values())[::-1]
     queued = []
     for g in groups:
         with db() as c:
@@ -132,8 +136,11 @@ def queue_passes(slug: str, bbox: list[float], start: dt.date, end: dt.date, tri
             ).fetchone()
         if exists:
             continue
-        label = "NRT" if trigger == "nrt" else "Back-fill"
-        rid = create_run(slug, g.acquired.date(), f"{label} {g.acquired:%Y-%m-%d} {g.platform}", trigger, g.ids[0])
+        if event:
+            name = f"{event} · {g.acquired:%Y-%m-%d} {g.platform}"
+        else:
+            name = f"{'NRT' if trigger == 'nrt' else 'Back-fill'} {g.acquired:%Y-%m-%d} {g.platform}"
+        rid = create_run(slug, g.acquired.date(), name, trigger, g.ids[0])
         queued.append(rid)
         print(f"[{trigger}] queued run {rid} for {slug} pass {g.acquired:%Y-%m-%d %H:%M} ({g.collection})", flush=True)
     return queued

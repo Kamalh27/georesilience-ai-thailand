@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS flood_runs (
     id            serial PRIMARY KEY,
     aoi_id        integer NOT NULL REFERENCES aois(id) ON DELETE CASCADE,
     event_name    text,
-    trigger       text NOT NULL DEFAULT 'manual',   -- manual | nrt | backfill
+    trigger       text NOT NULL DEFAULT 'manual',   -- manual | nrt | backfill | event
     post_date     date,                             -- requested post-event date (search window end)
     post_scene_id text REFERENCES scenes(id),
     pre_scene_ids text[],

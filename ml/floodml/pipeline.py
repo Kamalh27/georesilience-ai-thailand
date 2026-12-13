@@ -391,7 +391,7 @@ def create_run(aoi_slug: str, post_date: dt.date | None, event: str | None, trig
         row = c.execute(
             """INSERT INTO flood_runs (aoi_id, event_name, trigger, post_date, post_scene_id, status, priority)
                SELECT id, %s, %s, %s, %s, 'queued', %s FROM aois WHERE slug = %s RETURNING id""",
-            (event, trigger, post_date, post_scene_id, {"nrt": 0, "backfill": 2}.get(trigger, 1), aoi_slug),
+            (event, trigger, post_date, post_scene_id, {"nrt": 0, "backfill": 2, "event": 3}.get(trigger, 1), aoi_slug),
         ).fetchone()
     if row is None:
         raise ValueError(f"unknown AOI {aoi_slug!r}")

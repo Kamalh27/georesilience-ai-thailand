@@ -47,10 +47,12 @@ async def generate_for_run(run_id: int, acquired_at) -> int:
 
 
 async def draft_pending() -> int:
-    """Draft alerts for succeeded runs of areas with auto_alerts on that have none yet."""
+    """Draft alerts for succeeded runs of areas with auto_alerts on that have none yet.
+    Past-event runs (trigger 'event', precomputed for reference) never draft alerts."""
     runs = await fetch_all(
         """SELECT r.id, r.acquired_at FROM flood_runs r JOIN aois a ON a.id = r.aoi_id
            WHERE r.status = 'succeeded' AND r.alerts_generated_at IS NULL AND a.auto_alerts
+             AND r.trigger <> 'event'
            ORDER BY r.acquired_at"""
     )
     total = 0

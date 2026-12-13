@@ -160,7 +160,7 @@ export type Metric = {
 export type Run = {
   id: number;
   event_name: string | null;
-  trigger: "manual" | "nrt" | "backfill";
+  trigger: "manual" | "nrt" | "backfill" | "event";
   post_date: string | null;
   post_scene_id: string | null;
   pre_scene_ids: string[] | null;
